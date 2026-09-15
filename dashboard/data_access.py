@@ -227,6 +227,7 @@ def get_momentum_board(as_of_date: str | None = None, *, lookback_days: int = 7)
             COALESCE(SUM(changed_count), 0) AS changed_window
         FROM job_diffs_daily
         WHERE date >= ? AND date <= ?
+          AND COALESCE(is_gap_baseline, 0) = 0
         GROUP BY company_slug
         """,
         params=[start, as_of_date],
@@ -312,7 +313,7 @@ def get_job_diffs_daily(company_slug=None, start_date=None, end_date=None):
     if end_date:
         query += " AND date <= ?"
         params.append(end_date)
-    query += " ORDER BY date DESC"
+    query += " AND COALESCE(is_gap_baseline, 0) = 0 ORDER BY date DESC"
     try:
         df = pd.read_sql_query(query, conn, params=params)
     except Exception as e:
@@ -460,6 +461,7 @@ def get_leaderboard(days_back=14):
         (SUM(added_count) - SUM(removed_count)) as net_change
     FROM job_diffs_daily
     WHERE date >= ?
+      AND COALESCE(is_gap_baseline, 0) = 0
     GROUP BY company_slug
     ORDER BY added_count DESC
     """
@@ -482,6 +484,7 @@ def get_market_trend(days_back=14):
         SUM(removed_count) as removed_count
     FROM job_diffs_daily
     WHERE date >= ?
+      AND COALESCE(is_gap_baseline, 0) = 0
     GROUP BY date
     ORDER BY date ASC
     """
@@ -512,6 +515,7 @@ def get_daily_company_stats(days_back=30):
         us_remote_added_count
     FROM job_diffs_daily
     WHERE date >= ?
+      AND COALESCE(is_gap_baseline, 0) = 0
     ORDER BY date DESC
     """
     try:

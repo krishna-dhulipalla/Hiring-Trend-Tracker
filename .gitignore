@@ -36,6 +36,9 @@ MANIFEST
 *.manifest
 *.spec
 
+# Identifier files
+*.identifier
+
 # Installer logs
 pip-log.txt
 pip-delete-this-directory.txt
@@ -142,6 +145,7 @@ celerybeat.pid
 .env
 .envrc
 .venv
+.venv-linux/
 env/
 venv/
 ENV/

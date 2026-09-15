@@ -51,17 +51,19 @@ def main():
         job_results = jobs.run(run_timestamp, companies)
         print(f"Jobs Done: {job_results['raw']} raw, {job_results['filtered']} filtered")
 
-    # 3. Run News
+    # 3. Momentum/timing signals (used by the dashboard)
+    # Compute right after jobs so hiring analytics can complete even if news is slow or flaky.
+    if args.jobs or args.all:
+        try:
+            compute_and_store_signals(run_timestamp, lookback_days=7)
+        except Exception as e:
+            logger.error(f"Signal computation failed: {e}")
+
+    # 4. Run News
     if args.news or args.all:
         print("\n--- Running News Scraper ---")
         news_results = news.run(run_timestamp, companies, days_back=args.days, do_init_db=False)
         print(f"News Done: +{news_results['new_articles']} new articles")
-
-    # 4. Momentum/timing signals (used by the dashboard)
-    try:
-        compute_and_store_signals(run_timestamp, lookback_days=7)
-    except Exception as e:
-        logger.error(f"Signal computation failed: {e}")
 
     print("\nAll Tasks Completed.")
 

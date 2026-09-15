@@ -203,10 +203,157 @@ def get_previous_snapshot_path(snapshot_dir: str, current_ts: str) -> Optional[s
     valid_files.sort(key=lambda x: x[0], reverse=True)
     return valid_files[0][1]
 
-def generate_diff(company_slug: str, current_ts: str, current_snapshot_data: List[Dict], snapshot_dir: str, diff_dir: str):
+def _is_post_gap_restart() -> Tuple[bool, Optional[str]]:
+    """
+    Check if this is the first run after a scraping gap.
+    Returns (is_gap_restart, gap_end_date) tuple.
+    """
+    try:
+        # Check for run_metadata table and scraping_gap record
+        import sqlite3
+        db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "news.db")
+        if not os.path.exists(db_path):
+            return False, None
+            
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+        
+        # Check if run_metadata table exists
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='run_metadata'")
+        if not cursor.fetchone():
+            conn.close()
+            return False, None
+        
+        # Get gap info
+        cursor.execute("SELECT value FROM run_metadata WHERE key='scraping_gap'")
+        row = cursor.fetchone()
+        conn.close()
+        
+        if not row:
+            return False, None
+            
+        gap_info = json.loads(row[0])
+        return True, gap_info.get("end_date")
+    except Exception as e:
+        print(f"Error checking gap status: {e}")
+        return False, None
+
+def _has_post_gap_baseline(company_slug: str) -> bool:
+    """
+    Check if we already have a post-gap baseline snapshot for this company.
+    """
+    try:
+        import sqlite3
+        db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "news.db")
+        if not os.path.exists(db_path):
+            return False
+            
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+        
+        # Check for post_gap_baseline record
+        cursor.execute("SELECT value FROM run_metadata WHERE key='post_gap_baseline_companies'")
+        row = cursor.fetchone()
+        conn.close()
+        
+        if not row:
+            return False
+            
+        baselines = json.loads(row[0])
+        return company_slug in baselines
+    except Exception:
+        return False
+
+def _mark_post_gap_baseline(company_slug: str):
+    """
+    Mark a company as having a post-gap baseline snapshot.
+    """
+    try:
+        import sqlite3
+        db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "news.db")
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute("SELECT value FROM run_metadata WHERE key='post_gap_baseline_companies'")
+        row = cursor.fetchone()
+        
+        if row:
+            baselines = json.loads(row[0])
+        else:
+            baselines = []
+        
+        if company_slug not in baselines:
+            baselines.append(company_slug)
+            cursor.execute(
+                "INSERT OR REPLACE INTO run_metadata (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+                ('post_gap_baseline_companies', json.dumps(baselines))
+            )
+            conn.commit()
+        
+        conn.close()
+    except Exception as e:
+        print(f"Error marking baseline: {e}")
+
+def generate_diff(company_slug: str, current_ts: str, current_snapshot_data: List[Dict], snapshot_dir: str, diff_dir: str, logger=None):
     """
     Main entry point to generate differences.
+    
+    For post-gap restart: the first snapshot for each company is treated as a fresh baseline
+    (no diff computed against pre-gap data to avoid false removals/additions).
     """
+    # Check if this is a post-gap restart
+    is_gap_restart, gap_end_date = _is_post_gap_restart()
+    
+    # Check if we already have a post-gap baseline for this company
+    has_baseline = _has_post_gap_baseline(company_slug)
+    
+    # If this is the first post-gap snapshot, skip diff and just record baseline
+    if is_gap_restart and not has_baseline:
+        if logger:
+            logger.info(f"{company_slug}: Post-gap baseline snapshot (no diff against pre-gap data)")
+        _mark_post_gap_baseline(company_slug)
+        
+        # Save a baseline marker diff (all jobs as "added" for analytics, but flagged)
+        card_map_curr = {}
+        for job in current_snapshot_data:
+            card = _create_job_card(job)
+            key = card["job_key"]
+            if key:
+                card_map_curr[key] = card
+        
+        summary = {
+            "added": len(card_map_curr),
+            "removed": 0,
+            "changed": 0,
+            "us_added": sum(1 for c in card_map_curr.values() if c["is_us"]),
+            "us_remote_added": sum(1 for c in card_map_curr.values() if c["is_us_remote"]),
+            "senior_plus_added": sum(1 for c in card_map_curr.values() if c["seniority"] in ["Senior", "Staff+"]),
+            "post_gap_baseline": True  # Flag this as a baseline, not a real diff
+        }
+        
+        diff_output = {
+            "company_slug": company_slug,
+            "current_snapshot_ts": current_ts,
+            "previous_snapshot_ts": None,
+            "gap_baseline": True,
+            "summary": summary,
+            "added": list(card_map_curr.values()),
+            "removed": [],
+            "changed": []
+        }
+        
+        os.makedirs(diff_dir, exist_ok=True)
+        diff_filename = f"jobs_diff_{company_slug}_{current_ts}_baseline.json"
+        diff_path = os.path.join(diff_dir, diff_filename)
+        
+        with open(diff_path, 'w', encoding='utf-8') as f:
+            json.dump(diff_output, f, indent=2, ensure_ascii=False)
+        
+        if logger:
+            logger.info(f"{company_slug}: Baseline diff saved to {diff_path}")
+        return diff_path
+    
+    # Normal diff computation (pre-gap or post-baseline)
     card_map_curr = {}
     for job in current_snapshot_data:
         card = _create_job_card(job)

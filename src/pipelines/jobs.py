@@ -131,7 +131,8 @@ def run(run_timestamp, companies):
                     current_ts=run_timestamp,
                     current_snapshot_data=filtered_jobs,
                     snapshot_dir=snapshot_dir,
-                    diff_dir=diff_dir
+                    diff_dir=diff_dir,
+                    logger=logger
                 )
                 
                 # Sync to Analytics DB

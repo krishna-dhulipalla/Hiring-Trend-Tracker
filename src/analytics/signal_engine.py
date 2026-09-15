@@ -106,6 +106,7 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
                 COALESCE(SUM(removed_count), 0)
             FROM job_diffs_daily
             WHERE company_slug=? AND date >= ? AND date <= ?
+              AND COALESCE(is_gap_baseline, 0) = 0
             """,
             (company_slug, start, run_date),
         ).fetchone()
@@ -120,6 +121,7 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
                 COALESCE(SUM(removed_count), 0)
             FROM job_diffs_daily
             WHERE company_slug=? AND date >= ? AND date <= ?
+              AND COALESCE(is_gap_baseline, 0) = 0
             """,
             (company_slug, prev_start, prev_end),
         ).fetchone()
@@ -133,6 +135,7 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
             SELECT date, added_count, removed_count
             FROM job_diffs_daily
             WHERE company_slug=? AND date >= ? AND date <= ?
+              AND COALESCE(is_gap_baseline, 0) = 0
             ORDER BY date ASC
             """,
             (company_slug, start, run_date),
@@ -158,9 +161,13 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
         # Discipline mix shift (simple): last window vs prev window
         disc_rows = c.execute(
             """
-            SELECT date, discipline, added_count
-            FROM job_diffs_discipline_daily
-            WHERE company_slug=? AND date >= ? AND date <= ?
+            SELECT d.date, d.discipline, d.added_count
+            FROM job_diffs_discipline_daily d
+            JOIN job_diffs_daily j
+              ON j.company_slug = d.company_slug
+             AND j.date = d.date
+            WHERE d.company_slug=? AND d.date >= ? AND d.date <= ?
+              AND COALESCE(j.is_gap_baseline, 0) = 0
             """,
             (company_slug, prev_start, run_date),
         ).fetchall()
@@ -198,6 +205,7 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
                 AVG(removed_count)
             FROM job_diffs_daily
             WHERE company_slug=? AND date >= ? AND date <= ?
+              AND COALESCE(is_gap_baseline, 0) = 0
             """,
             (company_slug, baseline_start, run_date),
         ).fetchone()
@@ -226,6 +234,7 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
             SELECT strftime('%w', date) as wd, AVG(added_count) as a_mean, AVG(removed_count) as r_mean
             FROM job_diffs_daily
             WHERE company_slug=? AND date >= ? AND date <= ?
+              AND COALESCE(is_gap_baseline, 0) = 0
             GROUP BY wd
             """,
             (company_slug, weekday_start, run_date),

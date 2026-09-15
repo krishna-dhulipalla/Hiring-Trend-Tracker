@@ -13,17 +13,29 @@ def _run_date(run_timestamp: str) -> str:
 def sync_job_diff(diff_data, company_slug, run_timestamp):
     """
     Syncs a job diff record into the job_diffs_daily table.
+    
+    Handles post-gap baseline snapshots (marked with gap_baseline=True) which represent
+    a fresh baseline after a scraping pause, not actual day-to-day changes.
     """
     try:
         # Parse timestamp to date
         date_str = _run_date(run_timestamp)  # UTC date
-
-        added_count = diff_data.get("summary", {}).get("added", 0)
-        removed_count = diff_data.get("summary", {}).get("removed", 0)
-        changed_count = diff_data.get("summary", {}).get("changed", 0)
-        us_added_count = diff_data.get("summary", {}).get("us_added", 0)
-        us_remote_added_count = diff_data.get("summary", {}).get("us_remote_added", 0)
         
+        # Check if this is a post-gap baseline snapshot
+        is_gap_baseline = diff_data.get("gap_baseline", False)
+        
+        summary = diff_data.get("summary", {})
+        added_count = summary.get("added", 0)
+        removed_count = summary.get("removed", 0)
+        changed_count = summary.get("changed", 0)
+        us_added_count = summary.get("us_added", 0)
+        us_remote_added_count = summary.get("us_remote_added", 0)
+        
+        # For gap baseline snapshots, we record the baseline count but flag it
+        # The "added" count represents the baseline, not actual new jobs
+        if is_gap_baseline:
+            logging.info(f"{company_slug}: Syncing post-gap baseline ({added_count} jobs)")
+
         # Calculate senior+ added
         # Support both structures: top-level (diff.py) and nested "details" (dashboard assumption)
         added_jobs = diff_data.get("added", [])
@@ -44,11 +56,21 @@ def sync_job_diff(diff_data, company_slug, run_timestamp):
         conn = get_connection()
         c = conn.cursor()
         
+        # Check if is_gap_baseline column exists, add it if not
+        try:
+            c.execute("PRAGMA table_info(job_diffs_daily)")
+            columns = [col[1] for col in c.fetchall()]
+            if "is_gap_baseline" not in columns:
+                c.execute("ALTER TABLE job_diffs_daily ADD COLUMN is_gap_baseline INTEGER DEFAULT 0")
+                logging.info("Added is_gap_baseline column to job_diffs_daily")
+        except Exception as e:
+            logging.warning(f"Could not check/alter job_diffs_daily schema: {e}")
+        
         c.execute("""
             INSERT OR REPLACE INTO job_diffs_daily 
-            (company_slug, date, run_timestamp, added_count, removed_count, changed_count, us_added_count, us_remote_added_count, senior_plus_added_count)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (company_slug, date_str, run_timestamp, added_count, removed_count, changed_count, us_added_count, us_remote_added_count, senior_plus_added_count))
+            (company_slug, date, run_timestamp, added_count, removed_count, changed_count, us_added_count, us_remote_added_count, senior_plus_added_count, is_gap_baseline)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (company_slug, date_str, run_timestamp, added_count, removed_count, changed_count, us_added_count, us_remote_added_count, senior_plus_added_count, 1 if is_gap_baseline else 0))
 
         # Discipline breakdown for mix-shift + domain pulse
         disc_added = {}
