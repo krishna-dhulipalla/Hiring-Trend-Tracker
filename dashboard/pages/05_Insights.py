@@ -17,9 +17,16 @@ with st.sidebar:
     days_back = st.slider("Lookback window (days)", 14, 120, 45)
     signal_lookback = st.selectbox("Signal lookback (days)", [7, 14], index=0)
 
-end_date = datetime.now().date()
+latest_date_str = da.get_latest_data_date()
+end_date = datetime.strptime(latest_date_str, "%Y-%m-%d").date()
 start_date = (end_date - timedelta(days=int(days_back) - 1)).strftime("%Y-%m-%d")
 end_date_str = end_date.strftime("%Y-%m-%d")
+
+# Check for date gaps in this window
+gaps = da.get_data_gaps(start_date=start_date, end_date=end_date_str, threshold_days=3)
+if gaps:
+    gap_strs = [f"{g['start']} to {g['end']} ({g['days']}d)" for g in gaps]
+    st.info(f"ℹ️ **Hiatus periods in lookback**: {', '.join(gap_strs)}. Market trends account for scraping gaps.")
 
 # ------------------------------------------------------------
 # Panel 1: Open roles + net change trend
@@ -105,7 +112,9 @@ else:
     w["date"] = pd.to_datetime(w["date"])
     w["weekday"] = w["date"].dt.day_name().str[:3]
     w["net"] = w["added_count"] - w["removed_count"]
-    wk = w.groupby("weekday")[["added_count", "removed_count", "net"]].sum().reset_index()
+    # Group by date and weekday first to get daily sums, then average by weekday
+    day_totals = w.groupby(["date", "weekday"])[["added_count", "removed_count", "net"]].sum().reset_index()
+    wk = day_totals.groupby("weekday")[["added_count", "removed_count", "net"]].mean().reset_index()
     order = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     wk["weekday"] = pd.Categorical(wk["weekday"], categories=order, ordered=True)
     wk = wk.sort_values("weekday")
@@ -114,8 +123,8 @@ else:
     heat = alt.Chart(melt).mark_rect().encode(
         x=alt.X("weekday:N", title=None),
         y=alt.Y("metric:N", title=None),
-        color=alt.Color("value:Q", scale=alt.Scale(scheme="redyellowgreen"), title="Sum"),
-        tooltip=["weekday:N", "metric:N", "value:Q"],
+        color=alt.Color("value:Q", scale=alt.Scale(scheme="redyellowgreen"), title="Daily Avg"),
+        tooltip=["weekday:N", "metric:N", alt.Tooltip("value:Q", title="Daily Avg", format=".1f")],
     ).properties(height=160)
     st.altair_chart(heat, width="stretch")
 

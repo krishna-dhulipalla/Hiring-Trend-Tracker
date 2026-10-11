@@ -55,6 +55,7 @@ def backfill_from_snapshots(filtered_root: str = "data/filtered") -> None:
             prev_keys: set[str] = set()
             latest_ts_by_date: Dict[str, str] = {}
             latest_open_by_date: Dict[str, int] = {}
+            prev_date_str: Optional[str] = None
 
             print(f"Backfilling {company_slug}: {len(files)} snapshots")
 
@@ -111,6 +112,16 @@ def backfill_from_snapshots(filtered_root: str = "data/filtered") -> None:
                 )
 
                 # Detect closures between prev and current snapshot
+                if prev_date_str:
+                    try:
+                        p_d = datetime.strptime(prev_date_str, "%Y-%m-%d").date()
+                        c_d = datetime.strptime(date_str, "%Y-%m-%d").date()
+                        if (c_d - p_d).days > 3:
+                            # Date gap detected: treat this snapshot as a fresh baseline, do not falsely close jobs
+                            prev_keys = set()
+                    except Exception:
+                        pass
+
                 if prev_keys:
                     removed = prev_keys - curr_keys
                     if removed:
@@ -125,6 +136,7 @@ def backfill_from_snapshots(filtered_root: str = "data/filtered") -> None:
                         )
 
                 prev_keys = curr_keys
+                prev_date_str = date_str
 
             # Upsert open-now daily rows for this company
             open_rows = [(company_slug, d, latest_ts_by_date[d], latest_open_by_date[d]) for d in latest_ts_by_date.keys()]

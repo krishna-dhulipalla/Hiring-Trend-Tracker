@@ -65,8 +65,9 @@ with st.sidebar:
     days_choice = st.selectbox("Window", [30, 90, 180], index=0)
     lookback_days = st.selectbox("Signal lookback", [7, 14], index=0)
 
-end_date = datetime.now().strftime("%Y-%m-%d")
-start_date = (datetime.now() - timedelta(days=int(days_choice))).strftime("%Y-%m-%d")
+latest_avail = da.get_latest_data_date()
+end_date = latest_avail
+start_date = (datetime.strptime(latest_avail, "%Y-%m-%d").date() - timedelta(days=int(days_choice))).strftime("%Y-%m-%d")
 
 # Star toggle
 top_l, top_r = st.columns([3, 1])
@@ -96,6 +97,12 @@ score_str = f"{float(score):.0f}" if score is not None else "—"
 
 st.caption(f"As of {as_of_date} • {label} • {state} • score {score_str}")
 
+# Check for date gaps in this window
+gaps = da.get_data_gaps(company_slug=selected_slug, start_date=start_date, end_date=end_date, threshold_days=2)
+if gaps:
+    gap_strs = [f"{g['start']} to {g['end']} ({g['days']}d)" for g in gaps]
+    st.info(f"ℹ️ **Data gap in window**: {', '.join(gap_strs)}. Rolling metrics and charts account for missing days.")
+
 # ------------------------------------------------------------
 # Momentum timeline (open roles + adds/removes + rolling net)
 # ------------------------------------------------------------
@@ -105,19 +112,25 @@ if df_diff.empty and df_open.empty:
     st.info("No hiring history found for this window yet.")
 else:
     # Normalize dates
+    df_daily = pd.DataFrame()
     if not df_diff.empty:
         df_diff = df_diff.copy()
         df_diff["date"] = pd.to_datetime(df_diff["date"])
         df_diff["net"] = df_diff["added_count"] - df_diff["removed_count"]
         df_diff = df_diff.sort_values("date")
-        df_diff["rolling_net_7d"] = df_diff["net"].rolling(7, min_periods=1).sum()
+
+        # Calendar-complete reindexing: ensure rolling 7d measures calendar days, not row count
+        all_dates = pd.date_range(start=start_date, end=end_date, freq='D')
+        df_daily = df_diff.set_index("date").reindex(all_dates).rename_axis("date").reset_index()
+        df_daily["added_count"] = df_daily["added_count"].fillna(0)
+        df_daily["removed_count"] = df_daily["removed_count"].fillna(0)
+        df_daily["net"] = df_daily["net"].fillna(0)
+        df_daily["rolling_net_7d"] = df_daily["net"].rolling(7, min_periods=1).sum()
 
     if not df_open.empty:
         df_open = df_open.copy()
         df_open["date"] = pd.to_datetime(df_open["date"])
         df_open = df_open.sort_values("date")
-
-    base = alt.Chart(df_diff).encode(x=alt.X("date:T", axis=alt.Axis(title=None, format="%b %d")))
 
     bars_df = pd.DataFrame()
     if not df_diff.empty:
@@ -150,8 +163,8 @@ else:
         )
         layers.append(open_line)
 
-    if not df_diff.empty:
-        roll = alt.Chart(df_diff).mark_line(color="#f59e0b", strokeWidth=2).encode(
+    if not df_daily.empty:
+        roll = alt.Chart(df_daily).mark_line(color="#f59e0b", strokeWidth=2).encode(
             x="date:T",
             y=alt.Y(
                 "rolling_net_7d:Q",

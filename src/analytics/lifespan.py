@@ -109,8 +109,9 @@ def sync_job_lifecycle(
                 (company_slug, str(key), date_str, date_str, title, url, discipline, seniority),
             )
 
-        # 2) Mark removals as closed on this date
-        if diff_data:
+        # 2) Mark removals as closed on this date (skip if gap baseline to avoid false closures)
+        is_gap_baseline = bool(diff_data.get("gap_baseline", False) or diff_data.get("summary", {}).get("post_gap_baseline", False)) if diff_data else False
+        if diff_data and not is_gap_baseline:
             removed = diff_data.get("removed", []) or diff_data.get("details", {}).get("removed", [])
             for card in removed:
                 key = card.get("job_key") or card.get("id") or card.get("url")

@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+from datetime import datetime
 
 import data_access as da
 from components import apply_custom_css
@@ -31,6 +32,17 @@ def _go_company(slug: str) -> None:
 
 st.title("Momentum Board")
 st.caption("Weekly focus: who is moving, why, and what that implies for timing.")
+
+latest_date = da.get_latest_data_date()
+today_date = datetime.now().date()
+try:
+    latest_dt = datetime.strptime(latest_date, "%Y-%m-%d").date()
+    days_old = (today_date - latest_dt).days
+except Exception:
+    days_old = 0
+
+if days_old > 1:
+    st.info(f"Showing data as of **{latest_date}** ({days_old} days ago). Run the scraper to update.")
 
 with st.sidebar:
     st.header("Board Controls")

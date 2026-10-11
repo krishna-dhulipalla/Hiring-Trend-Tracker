@@ -1,8 +1,7 @@
 import sys
 import os
 
-# Ensure src is in path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.utils import is_valid_job, normalize_title, calculate_title_score
 

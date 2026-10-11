@@ -113,6 +113,18 @@ def _get_latest_date(table_name: str) -> str | None:
         conn.close()
 
 
+def get_latest_data_date() -> str:
+    """
+    Returns the most recent date with data across core analytics tables,
+    falling back to today's date if no data is found.
+    """
+    for table in ["company_signals_daily", "job_diffs_daily", "company_open_now_daily"]:
+        d = _get_latest_date(table)
+        if d:
+            return d
+    return datetime.now().strftime("%Y-%m-%d")
+
+
 def _read_sql(query: str, params=None) -> pd.DataFrame:
     conn = get_connection()
     try:
@@ -386,9 +398,11 @@ def get_available_diff_dates(company_slug):
                     except: pass
     return sorted(list(dates), reverse=True)
 
-def get_recent_added_jobs(days_back=7):
-    # Ensure correct parsing of dates
-    start_date = (datetime.now() - timedelta(days=days_back)).strftime("%Y-%m-%d")
+def get_recent_added_jobs(days_back=7, end_date=None):
+    if end_date is None:
+        end_date = get_latest_data_date()
+    end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+    start_date = (end_dt - timedelta(days=days_back)).strftime("%Y-%m-%d")
     all_added_jobs = []
     companies = get_companies()
     
@@ -408,7 +422,7 @@ def get_recent_added_jobs(days_back=7):
                 if len(ts_str) < 10: continue
                 file_date = ts_str[:10]
                 
-                if file_date >= start_date:
+                if start_date <= file_date <= end_date:
                     filepath = os.path.join(slug_dir, filename)
                     with open(filepath, 'r', encoding='utf-8') as f:
                         data = json.load(f)
@@ -418,8 +432,6 @@ def get_recent_added_jobs(days_back=7):
                             added = data.get("details", {}).get("added", [])
                             
                         for job in added:
-                            # Parse locations to string here to avoid display bugs later?
-                            # Or just pass raw.
                             job["_company"] = slug
                             job["_date_added"] = file_date
                             all_added_jobs.append(job)
@@ -428,12 +440,15 @@ def get_recent_added_jobs(days_back=7):
             
     return all_added_jobs
 
-def get_global_stats(days_back=14):
+def get_global_stats(days_back=14, end_date=None):
     """
     Returns aggregated stats for all companies over the lookback window.
     """
-    start_date = (datetime.now() - timedelta(days=days_back)).strftime("%Y-%m-%d")
-    df = get_job_diffs_daily(start_date=start_date)
+    if end_date is None:
+        end_date = get_latest_data_date()
+    end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+    start_date = (end_dt - timedelta(days=days_back)).strftime("%Y-%m-%d")
+    df = get_job_diffs_daily(start_date=start_date, end_date=end_date)
     
     if df.empty:
         return {
@@ -450,8 +465,11 @@ def get_global_stats(days_back=14):
         "active_companies": int(df["company_slug"].nunique())
     }
 
-def get_leaderboard(days_back=14):
-    start_date = (datetime.now() - timedelta(days=days_back)).strftime("%Y-%m-%d")
+def get_leaderboard(days_back=14, end_date=None):
+    if end_date is None:
+        end_date = get_latest_data_date()
+    end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+    start_date = (end_dt - timedelta(days=days_back)).strftime("%Y-%m-%d")
     conn = get_connection()
     query = """
     SELECT 
@@ -460,13 +478,13 @@ def get_leaderboard(days_back=14):
         SUM(removed_count) as removed_count,
         (SUM(added_count) - SUM(removed_count)) as net_change
     FROM job_diffs_daily
-    WHERE date >= ?
+    WHERE date >= ? AND date <= ?
       AND COALESCE(is_gap_baseline, 0) = 0
     GROUP BY company_slug
     ORDER BY added_count DESC
     """
     try:
-        df = pd.read_sql_query(query, conn, params=[start_date])
+        df = pd.read_sql_query(query, conn, params=[start_date, end_date])
     except Exception as e:
         print(f"Error reading leaderboard: {e}")
         df = pd.DataFrame(columns=["company_slug", "added_count", "removed_count", "net_change"])
@@ -474,8 +492,11 @@ def get_leaderboard(days_back=14):
         conn.close()
     return df
 
-def get_market_trend(days_back=14):
-    start_date = (datetime.now() - timedelta(days=days_back)).strftime("%Y-%m-%d")
+def get_market_trend(days_back=14, end_date=None):
+    if end_date is None:
+        end_date = get_latest_data_date()
+    end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+    start_date = (end_dt - timedelta(days=days_back)).strftime("%Y-%m-%d")
     conn = get_connection()
     query = """
     SELECT 
@@ -483,13 +504,13 @@ def get_market_trend(days_back=14):
         SUM(added_count) as added_count,
         SUM(removed_count) as removed_count
     FROM job_diffs_daily
-    WHERE date >= ?
+    WHERE date >= ? AND date <= ?
       AND COALESCE(is_gap_baseline, 0) = 0
     GROUP BY date
     ORDER BY date ASC
     """
     try:
-        df = pd.read_sql_query(query, conn, params=[start_date])
+        df = pd.read_sql_query(query, conn, params=[start_date, end_date])
     except Exception as e:
         print(f"Error reading market trend: {e}")
         df = pd.DataFrame(columns=["date", "added_count", "removed_count"])
@@ -497,12 +518,15 @@ def get_market_trend(days_back=14):
         conn.close()
     return df
 
-def get_daily_company_stats(days_back=30):
+def get_daily_company_stats(days_back=30, end_date=None):
     """
     Returns a DataFrame with daily stats per company for the last N days.
     Used for Heatmaps, Scatter plots, and Trend lines.
     """
-    start_date = (datetime.now() - timedelta(days=days_back)).strftime("%Y-%m-%d")
+    if end_date is None:
+        end_date = get_latest_data_date()
+    end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+    start_date = (end_dt - timedelta(days=days_back)).strftime("%Y-%m-%d")
     conn = get_connection()
     query = """
     SELECT 
@@ -514,18 +538,58 @@ def get_daily_company_stats(days_back=30):
         senior_plus_added_count,
         us_remote_added_count
     FROM job_diffs_daily
-    WHERE date >= ?
+    WHERE date >= ? AND date <= ?
       AND COALESCE(is_gap_baseline, 0) = 0
     ORDER BY date DESC
     """
     try:
-        df = pd.read_sql_query(query, conn, params=[start_date])
+        df = pd.read_sql_query(query, conn, params=[start_date, end_date])
     except Exception as e:
         print(f"Error reading daily stats: {e}")
         df = pd.DataFrame()
     finally:
         conn.close()
     return df
+
+def get_data_gaps(company_slug=None, start_date=None, end_date=None, threshold_days=3) -> list[dict]:
+    """
+    Detects gaps of > threshold_days between recorded dates.
+    Returns list of dicts: [{'start': 'YYYY-MM-DD', 'end': 'YYYY-MM-DD', 'days': int}].
+    """
+    conn = get_connection()
+    try:
+        query = "SELECT DISTINCT date FROM job_diffs_daily WHERE 1=1"
+        params = []
+        if company_slug:
+            query += " AND company_slug = ?"
+            params.append(company_slug)
+        if start_date:
+            query += " AND date >= ?"
+            params.append(start_date)
+        if end_date:
+            query += " AND date <= ?"
+            params.append(end_date)
+        query += " ORDER BY date ASC"
+        df = pd.read_sql_query(query, conn, params=params)
+        if df.empty or len(df) < 2:
+            return []
+        
+        dates = [datetime.strptime(d, "%Y-%m-%d").date() for d in df["date"].tolist()]
+        gaps = []
+        for i in range(len(dates) - 1):
+            diff = (dates[i + 1] - dates[i]).days
+            if diff > threshold_days:
+                gaps.append({
+                    "start": str(dates[i]),
+                    "end": str(dates[i + 1]),
+                    "days": diff
+                })
+        return gaps
+    except Exception as e:
+        print(f"Error detecting gaps: {e}")
+        return []
+    finally:
+        conn.close()
 
 
 def get_open_now_daily(company_slug=None, start_date=None, end_date=None):

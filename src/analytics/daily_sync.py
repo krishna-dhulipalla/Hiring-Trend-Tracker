@@ -22,7 +22,7 @@ def sync_job_diff(diff_data, company_slug, run_timestamp):
         date_str = _run_date(run_timestamp)  # UTC date
         
         # Check if this is a post-gap baseline snapshot
-        is_gap_baseline = diff_data.get("gap_baseline", False)
+        is_gap_baseline = bool(diff_data.get("gap_baseline", False) or diff_data.get("summary", {}).get("post_gap_baseline", False))
         
         summary = diff_data.get("summary", {})
         added_count = summary.get("added", 0)
@@ -72,26 +72,27 @@ def sync_job_diff(diff_data, company_slug, run_timestamp):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (company_slug, date_str, run_timestamp, added_count, removed_count, changed_count, us_added_count, us_remote_added_count, senior_plus_added_count, 1 if is_gap_baseline else 0))
 
-        # Discipline breakdown for mix-shift + domain pulse
-        disc_added = {}
-        disc_removed = {}
-        for job in added_jobs:
-            disc = job.get("discipline") or "Other"
-            disc_added[disc] = disc_added.get(disc, 0) + 1
-        for job in removed_jobs:
-            disc = job.get("discipline") or "Other"
-            disc_removed[disc] = disc_removed.get(disc, 0) + 1
+        # Discipline breakdown for mix-shift + domain pulse: only for real daily diffs, not baselines
+        if not is_gap_baseline:
+            disc_added = {}
+            disc_removed = {}
+            for job in added_jobs:
+                disc = job.get("discipline") or "Other"
+                disc_added[disc] = disc_added.get(disc, 0) + 1
+            for job in removed_jobs:
+                disc = job.get("discipline") or "Other"
+                disc_removed[disc] = disc_removed.get(disc, 0) + 1
 
-        disciplines = set(disc_added.keys()) | set(disc_removed.keys())
-        for disc in disciplines:
-            c.execute(
-                """
-                INSERT OR REPLACE INTO job_diffs_discipline_daily
-                    (company_slug, date, discipline, added_count, removed_count)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (company_slug, date_str, disc, int(disc_added.get(disc, 0)), int(disc_removed.get(disc, 0))),
-            )
+            disciplines = set(disc_added.keys()) | set(disc_removed.keys())
+            for disc in disciplines:
+                c.execute(
+                    """
+                    INSERT OR REPLACE INTO job_diffs_discipline_daily
+                        (company_slug, date, discipline, added_count, removed_count)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (company_slug, date_str, disc, int(disc_added.get(disc, 0)), int(disc_removed.get(disc, 0))),
+                )
         
         conn.commit()
         conn.close()

@@ -141,9 +141,11 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
             (company_slug, start, run_date),
         ).fetchall()
         daily_net = [(int(a) - int(r)) for _, a, r in daily]
-        volatility = statistics.pstdev(daily_net) if len(daily_net) >= 2 else 0.0
+        distinct_diff_dates = len(daily)
+        is_sparse_data = (distinct_diff_dates < max(2, lookback_days // 3))
+        volatility = statistics.pstdev(daily_net) if (len(daily_net) >= 2 and not is_sparse_data) else 0.0
 
-        # Open-now direction (lookback vs previous window)
+        # Open-now direction (lookback vs previous window, resilient to date gaps)
         open_rows = c.execute(
             """
             SELECT date, open_now_count
@@ -153,10 +155,11 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
             """,
             (company_slug, prev_start, run_date),
         ).fetchall()
-        open_by_date = {d: int(v) for d, v in open_rows}
-        open_start = open_by_date.get(start)
-        open_end = open_by_date.get(run_date)
-        open_delta = (open_end - open_start) if (open_start is not None and open_end is not None) else None
+        window_opens = [(d, int(v)) for d, v in open_rows if d >= start and d <= run_date]
+        if len(window_opens) >= 2:
+            open_delta = window_opens[-1][1] - window_opens[0][1]
+        else:
+            open_delta = None
 
         # Discipline mix shift (simple): last window vs prev window
         disc_rows = c.execute(
@@ -227,11 +230,11 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
 
         timing_hint, timing_conf = _timing_hint(median_days, pct_close_7d, pct_open_gt_30d)
 
-        # Best weekdays from last 12 weeks
+        # Best weekdays from last 12 weeks (requires at least 2 occurrences if available to avoid 1-day artifacts)
         weekday_start = (end - timedelta(days=83)).strftime("%Y-%m-%d")
         wk_rows = c.execute(
             """
-            SELECT strftime('%w', date) as wd, AVG(added_count) as a_mean, AVG(removed_count) as r_mean
+            SELECT strftime('%w', date) as wd, AVG(added_count) as a_mean, AVG(removed_count) as r_mean, COUNT(date) as cnt
             FROM job_diffs_daily
             WHERE company_slug=? AND date >= ? AND date <= ?
               AND COALESCE(is_gap_baseline, 0) = 0
@@ -239,8 +242,9 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
             """,
             (company_slug, weekday_start, run_date),
         ).fetchall()
-        add_mean = {_weekday_int_from_sqlite_w(wd): float(a or 0.0) for wd, a, _ in wk_rows}
-        rem_mean = {_weekday_int_from_sqlite_w(wd): float(r or 0.0) for wd, _, r in wk_rows}
+        min_occ = 2 if any(r[3] >= 2 for r in wk_rows) else 1
+        add_mean = {_weekday_int_from_sqlite_w(wd): float(a or 0.0) for wd, a, _, cnt in wk_rows if cnt >= min_occ}
+        rem_mean = {_weekday_int_from_sqlite_w(wd): float(r or 0.0) for wd, _, r, cnt in wk_rows if cnt >= min_occ}
         best_post = _best_weekday(add_mean)
         best_remove = _best_weekday(rem_mean)
 
@@ -327,6 +331,8 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
         if state == "Freezing":
             timing_hint = "Network now; apply strategically (freeze risk)"
             timing_conf = "med"
+        if is_sparse_data:
+            timing_conf = "low (sparse)"
 
         # Momentum score (0-100, simple + explainable)
         score = 50.0
