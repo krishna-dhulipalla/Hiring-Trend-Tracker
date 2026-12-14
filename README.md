@@ -2,9 +2,17 @@
 
 Track US engineering, data and AI openings across public job boards. The Windows desktop app runs scans, shows the changes since the previous day, and manages an optional background schedule. The CLI and the existing Streamlit views read the same local database.
 
-## Install on Windows
+## Download for Windows
 
-1. Run `HiringTrendTracker-Setup-x64.exe` on Windows 10 or 11 x64. The installer includes Python and the desktop dependencies. It requires [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The build is unsigned.
+**Windows 10 or 11 · x64 · Python included**
+
+[Windows downloads and previews](docs/download.md) · [Latest stable installer (.exe)](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/releases/latest/download/HiringTrendTracker-Setup-x64.exe)
+
+Until the first stable release, use the preview instructions on the downloads page.
+
+### First run
+
+1. Close any running scans and tracker windows before upgrading. Run `HiringTrendTracker-Setup-x64.exe` with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) installed. Setup installs the app for your Windows account.
 2. Start **Hiring Trend Tracker** from Start or the desktop. No terminal or Streamlit server is needed.
 3. **Existing users** should import their old `news.db` from **Storage → Choose database** before running a scan. See [Migrating](#migrating) below.
 4. Open **Companies** to review the starter list, pause boards you don't want, or add a company. Press the play button on one company to try it first. **Run scan** checks every active board.
@@ -20,6 +28,7 @@ The first scan is an inventory. New and closed counts need another scan on a dif
 | Open roles | Search titles and locations, filter by company and open an HTTPS posting in the default browser. |
 | Companies | Add a public board, edit its name or ticker, pause or resume scans, and inspect open, new, removed or edited listings by date. |
 | Run history | Inspect results and per-company errors, stop after the current step, or open reports and logs. |
+| Schedule | Choose a script, set a daily, weekday or cron schedule and preview the next run. |
 | Storage | See database size, import legacy history, make a verified SQLite backup or reclaim free space. |
 
 **Add company** accepts public careers URLs such as `https://jobs.ashbyhq.com/acme`, `https://jobs.lever.co/acme`, `https://job-boards.greenhouse.io/acme`, `https://careers.smartrecruiters.com/Acme` and `https://acme.wd5.myworkdayjobs.com/en-US/External`. These are examples. Use the company's actual board identifier, preserving case. For the first four providers you can also choose the platform and enter the ID. A URL checks the format locally. The first scan checks availability.
@@ -94,3 +103,7 @@ python packaging/build_windows.py
 Building requires Internet access and NSIS 3 (`makensis` on PATH or set `MAKENSIS` to the executable path). The builder verifies the Python embeddable distribution against a pinned SHA-256, installs pinned Windows packages, stages application files only and writes `dist/HiringTrendTracker-Setup-x64.exe`. It can cross-build on Linux. Use `packaging/check_windows.py` with the installed `app\python.exe` on a Windows test account to check task registration, execution and WebView2 startup. The test creates and removes a temporary task.
 
 Filtering is defined in `src/config/__init__.py` and `src/utils.py`. A break longer than `MAX_DIFF_GAP_DAYS` (default 3) starts a new baseline. A failed page or an unexpected zero after a non-empty scan keeps the last good data and appears in Run history. Inspect the board before relying on old counts. Repeated scans on the same UTC date replace that day's comparison against the previous scan day.
+
+## Project information
+
+[Privacy policy](PRIVACY.md) · [Code signing policy](docs/code-signing.md) · [Release guide](docs/windows-releases.md) · [MIT license](LICENSE)
