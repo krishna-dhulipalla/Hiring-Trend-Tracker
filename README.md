@@ -2,9 +2,19 @@
 
 Track US engineering, data and AI openings across public job boards. The Windows desktop app runs scans, shows the changes since the previous day, and manages an optional background schedule. The CLI and the existing Streamlit views read the same local database.
 
-## Install on Windows
+## Download for Windows
 
-1. Run `HiringTrendTracker-Setup-x64.exe` on Windows 10 or 11 x64. The installer includes Python and the desktop dependencies. It requires [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The build is unsigned.
+**Windows 10 or 11 · x64 · Python included**
+
+[Download the signed installer (.exe)](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/releases/latest/download/HiringTrendTracker-Setup-x64.exe) · [SHA-256](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/releases/latest/download/HiringTrendTracker-Setup-x64.exe.sha256) · [Release notes](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/releases)
+
+The installer and checksum links become available after the first signed release. If the releases page is empty, [run from source](#run-from-source) or see [preview builds](#preview-builds). No ZIP extraction is needed for the installer.
+
+Before installing, right-click the downloaded file and open **Properties → Digital Signatures → Details**. Check that Windows reports a valid signature and that the signer matches the publisher listed in the release notes. If either check fails, stop. A new build may still trigger a [Microsoft Defender SmartScreen warning](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
+
+### First run
+
+1. Close any running scans and tracker windows before upgrading. Run `HiringTrendTracker-Setup-x64.exe` with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) installed. Setup installs the app for your Windows account.
 2. Start **Hiring Trend Tracker** from Start or the desktop. No terminal or Streamlit server is needed.
 3. **Existing users** should import their old `news.db` from **Storage → Choose database** before running a scan. See [Migrating](#migrating) below.
 4. Open **Companies** to review the starter list, pause boards you don't want, or add a company. Press the play button on one company to try it first. **Run scan** checks every active board.
@@ -20,6 +30,7 @@ The first scan is an inventory. New and closed counts need another scan on a dif
 | Open roles | Search titles and locations, filter by company and open an HTTPS posting in the default browser. |
 | Companies | Add a public board, edit its name or ticker, pause or resume scans, and inspect open, new, removed or edited listings by date. |
 | Run history | Inspect results and per-company errors, stop after the current step, or open reports and logs. |
+| Schedule | Choose a script, set a daily, weekday or cron schedule and preview the next run. |
 | Storage | See database size, import legacy history, make a verified SQLite backup or reclaim free space. |
 
 **Add company** accepts public careers URLs such as `https://jobs.ashbyhq.com/acme`, `https://jobs.lever.co/acme`, `https://job-boards.greenhouse.io/acme`, `https://careers.smartrecruiters.com/Acme` and `https://acme.wd5.myworkdayjobs.com/en-US/External`. These are examples. Use the company's actual board identifier, preserving case. For the first four providers you can also choose the platform and enter the ID. A URL checks the format locally. The first scan checks availability.
@@ -83,7 +94,28 @@ python -m streamlit run dashboard/Overview.py
 
 CLI exit codes are 0 for success, 1 for failure, 2 for partial results, 3 for cancellation and 4 for a busy worker. The optional Linux notification script requires an explicit `CHAT_ID`. It is never invoked by the desktop.
 
-## Test and build the offline installer
+## Windows builds
+
+### Preview builds
+
+For testing, open [Windows desktop runs](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/actions/workflows/windows.yml), choose a successful run for the commit you reviewed, and select `HiringTrendTracker-Setup-x64.exe` under **Artifacts**. These downloads require GitHub sign-in and expire. **Previews and local builds are unsigned.** The workflow logs the preview's SHA-256 under **Record unsigned installer checksum**.
+
+### Verify a release in PowerShell
+
+Download the installer and its matching `.sha256` file from the same release. In their folder, run the following commands and compare the displayed publisher with the release notes.
+
+```powershell
+$file = '.\HiringTrendTracker-Setup-x64.exe'
+$expected = ((Get-Content "$file.sha256" -Raw) -split '\s+')[0]
+if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
+$sig = Get-AuthenticodeSignature $file
+if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Invalid signature or missing timestamp' }
+$sig.SignerCertificate.Subject
+```
+
+Maintainers can [configure signing and publish a release](docs/windows-releases.md) from the Windows desktop workflow. Merging a PR only builds a preview.
+
+### Test and build the offline installer
 
 ```sh
 python -m pip install -r requirements-core.txt pytest
