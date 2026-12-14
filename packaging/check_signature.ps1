@@ -14,4 +14,11 @@ function Assert-Rejected($Path, $ExpectedError) {
     throw "Verification unexpectedly accepted $Path"
 }
 Assert-Rejected $python 'Unexpected publisher for'
-Assert-Rejected 'dist\HiringTrendTracker-Setup-x64.exe' 'Invalid Authenticode signature for'
+$installer = Get-Item 'dist\HiringTrendTracker-Setup-x64.exe'
+Assert-Rejected $installer.FullName 'Invalid Authenticode signature for'
+$info = $installer.VersionInfo
+if ($info.ProductName -cne 'Hiring Trend Tracker' -or
+    $info.OriginalFilename -cne $installer.Name -or
+    !$info.ProductVersion -or $info.ProductVersion -cne $info.FileVersion) {
+    throw 'Installer identity or version metadata mismatch'
+}

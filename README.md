@@ -6,11 +6,9 @@ Track US engineering, data and AI openings across public job boards. The Windows
 
 **Windows 10 or 11 · x64 · Python included**
 
-[Download the signed installer (.exe)](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/releases/latest/download/HiringTrendTracker-Setup-x64.exe) · [SHA-256](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/releases/latest/download/HiringTrendTracker-Setup-x64.exe.sha256) · [Release notes](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/releases)
+[Windows downloads and previews](docs/download.md) · [Latest stable installer (.exe)](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/releases/latest/download/HiringTrendTracker-Setup-x64.exe)
 
-The installer and checksum links become available after the first signed release. If the releases page is empty, [run from source](#run-from-source) or see [preview builds](#preview-builds). No ZIP extraction is needed for the installer.
-
-Before installing, right-click the downloaded file and open **Properties → Digital Signatures → Details**. Check that Windows reports a valid signature and that the signer matches the publisher listed in the release notes. If either check fails, stop. A new build may still trigger a [Microsoft Defender SmartScreen warning](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
+Until the first stable release, use the preview instructions on the downloads page.
 
 ### First run
 
@@ -94,28 +92,7 @@ python -m streamlit run dashboard/Overview.py
 
 CLI exit codes are 0 for success, 1 for failure, 2 for partial results, 3 for cancellation and 4 for a busy worker. The optional Linux notification script requires an explicit `CHAT_ID`. It is never invoked by the desktop.
 
-## Windows builds
-
-### Preview builds
-
-For testing, open [Windows desktop runs](https://github.com/krishna-dhulipalla/Hiring-Trend-Tracker/actions/workflows/windows.yml), choose a successful run for the commit you reviewed, and select `HiringTrendTracker-Setup-x64.exe` under **Artifacts**. These downloads require GitHub sign-in and expire. **Previews and local builds are unsigned.** The workflow logs the preview's SHA-256 under **Record unsigned installer checksum**.
-
-### Verify a release in PowerShell
-
-Download the installer and its matching `.sha256` file from the same release. In their folder, run the following commands and compare the displayed publisher with the release notes.
-
-```powershell
-$file = '.\HiringTrendTracker-Setup-x64.exe'
-$expected = ((Get-Content "$file.sha256" -Raw) -split '\s+')[0]
-if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
-$sig = Get-AuthenticodeSignature $file
-if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Invalid signature or missing timestamp' }
-$sig.SignerCertificate.Subject
-```
-
-Maintainers can [configure signing and publish a release](docs/windows-releases.md) from the Windows desktop workflow. Merging a PR only builds a preview.
-
-### Test and build the offline installer
+## Test and build the offline installer
 
 ```sh
 python -m pip install -r requirements-core.txt pytest
@@ -126,3 +103,7 @@ python packaging/build_windows.py
 Building requires Internet access and NSIS 3 (`makensis` on PATH or set `MAKENSIS` to the executable path). The builder verifies the Python embeddable distribution against a pinned SHA-256, installs pinned Windows packages, stages application files only and writes `dist/HiringTrendTracker-Setup-x64.exe`. It can cross-build on Linux. Use `packaging/check_windows.py` with the installed `app\python.exe` on a Windows test account to check task registration, execution and WebView2 startup. The test creates and removes a temporary task.
 
 Filtering is defined in `src/config/__init__.py` and `src/utils.py`. A break longer than `MAX_DIFF_GAP_DAYS` (default 3) starts a new baseline. A failed page or an unexpected zero after a non-empty scan keeps the last good data and appears in Run history. Inspect the board before relying on old counts. Repeated scans on the same UTC date replace that day's comparison against the previous scan day.
+
+## Project information
+
+[Privacy policy](PRIVACY.md) · [Code signing policy](docs/code-signing.md) · [Release guide](docs/windows-releases.md) · [MIT license](LICENSE)

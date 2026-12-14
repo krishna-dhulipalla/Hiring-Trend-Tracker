@@ -2,10 +2,12 @@ name: Windows desktop
 on:
   workflow_dispatch:
     inputs:
-      publish:
-        description: Sign and publish a Windows release from master
-        type: boolean
-        default: false
+      provider:
+        description: Build a preview or sign and publish from master
+        type: choice
+        required: true
+        default: preview
+        options: [preview, signpath, azure]
   pull_request:
   push:
     branches: [master]
@@ -63,13 +65,14 @@ jobs:
           if-no-files-found: error
 
   sign:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master' && github.repository == 'krishna-dhulipalla/Hiring-Trend-Tracker'
+    if: github.event_name == 'workflow_dispatch' && (inputs.provider == 'signpath' || inputs.provider == 'azure') && github.ref == 'refs/heads/master' && github.repository == 'krishna-dhulipalla/Hiring-Trend-Tracker'
     needs: windows
-    environment: windows-release
+    environment: ${{ inputs.provider == 'signpath' && 'signpath-release' || 'windows-release' }}
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       contents: read
+      actions: read
       id-token: write
     outputs:
       signed: ${{ steps.signed.outputs.artifact-id }}
@@ -82,7 +85,21 @@ jobs:
       SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
       SIGNING_PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
     steps:
-      - name: Require signing configuration
+      - name: Require SignPath configuration
+        if: inputs.provider == 'signpath'
+        env:
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          foreach ($key in 'TOKEN','ORGANIZATION','PROJECT','POLICY','SIGNING_PUBLISHER') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) {
+              throw "Missing SignPath setting ($key). See docs/windows-releases.md"
+            }
+          }
+      - name: Require Azure configuration
+        if: inputs.provider == 'azure'
         run: |
           foreach ($key in 'AZURE_CLIENT_ID','AZURE_TENANT_ID','AZURE_SUBSCRIPTION_ID','SIGNING_ENDPOINT','SIGNING_ACCOUNT','SIGNING_PROFILE','SIGNING_PUBLISHER') {
             if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) {
@@ -106,12 +123,33 @@ jobs:
         run: |
           $hash = (Get-FileHash dist\HiringTrendTracker-Setup-x64.exe -Algorithm SHA256).Hash
           if ($hash -ne $env:EXPECTED_SHA256) { throw 'Installer checksum mismatch' }
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - name: Request SignPath approval for the tested EXE
+        if: inputs.provider == 'signpath'
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ needs.windows.outputs.installer }}
+          skip-decompress: true
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: signed
+      - name: Use the installer returned by SignPath
+        if: inputs.provider == 'signpath'
+        run: |
+          $file = 'HiringTrendTracker-Setup-x64.exe'
+          Copy-Item -LiteralPath "signed\$file" -Destination "dist\$file" -Force -ErrorAction Stop
+      - name: Log in to Azure
+        if: inputs.provider == 'azure'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ env.AZURE_CLIENT_ID }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}
           subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
-      - name: Sign and timestamp the installer
+      - name: Sign and timestamp with Azure
+        if: inputs.provider == 'azure'
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: ${{ env.SIGNING_ENDPOINT }}
@@ -162,4 +200,6 @@ jobs:
           $signature = Get-AuthenticodeSignature -LiteralPath $file
           if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) { throw 'Invalid release signature' }
           $publisher = $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-          gh release create $env:TAG $file "$file.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Hiring Trend Tracker for Windows (build $env:GITHUB_RUN_NUMBER)" --notes "Windows x64 installer signed by $publisher. SHA-256 $hash" --generate-notes --latest
+          $policy = "https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_SHA/docs/code-signing.md"
+          $notes = "Track company job openings over time on Windows x64. Download $file to install. Signed by $publisher. [Code signing policy]($policy). SHA-256 $hash"
+          gh release create $env:TAG $file "$file.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Hiring Trend Tracker for Windows (build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --generate-notes --latest

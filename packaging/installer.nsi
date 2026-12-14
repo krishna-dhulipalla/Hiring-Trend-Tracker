@@ -11,6 +11,8 @@ SetCompressor /SOLID lzma
 ManifestDPIAware true
 VIProductVersion "2.0.0.0"
 VIAddVersionKey "ProductName" "${PRODUCT}"
+VIAddVersionKey "ProductVersion" "2.0.0"
+VIAddVersionKey "OriginalFilename" "HiringTrendTracker-Setup-x64.exe"
 VIAddVersionKey "FileVersion" "2.0.0"
 VIAddVersionKey "FileDescription" "Hiring Trend Tracker per-user installer"
 VIAddVersionKey "LegalCopyright" "MIT License"
