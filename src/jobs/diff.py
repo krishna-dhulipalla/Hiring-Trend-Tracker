@@ -1,8 +1,9 @@
 import json
 import os
 import glob
+from src.news.models import db_path as database_path
 from datetime import datetime
-from typing import Dict, List, Optional, Set, Any, Tuple
+from typing import Dict, List, Optional, Any, Tuple
 
 # We'll use the user's definitions for disciplines and seniority mapping
 # Discipline keywords (simple heuristic base)
@@ -82,7 +83,7 @@ def _create_job_card(job: Dict[str, Any]) -> Dict[str, Any]:
     
     # Fix: read canonical key (job_key > id)
     # If not present, fallback to URL (brittle but allowed fallback)
-    job_key = job.get("job_key") or job.get("id") or job.get("url")
+    job_key = job.get("job_key") or job.get("job_id") or job.get("id") or job.get("url")
     
     card = {
         "job_key": job_key,
@@ -129,6 +130,7 @@ def _compare_locations(locs1: List[Any], locs2: List[Any]) -> bool:
                  (l.get("city") or "").strip().lower(),
                  (l.get("state") or "").strip().lower(),
                  (l.get("country_code") or "").strip().lower(),
+                 (l.get("raw") or "").strip().lower(),
                  l.get("is_remote", False),
                  l.get("is_us", False)
              )
@@ -221,7 +223,7 @@ def _is_post_gap_restart() -> Tuple[bool, Optional[str]]:
     """
     try:
         import sqlite3
-        db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "news.db")
+        db_path = database_path()
         if not os.path.exists(db_path):
             return False, None
             
@@ -250,7 +252,7 @@ def _has_post_gap_baseline(company_slug: str) -> bool:
     """Check if we already have a post-gap baseline snapshot for this company in metadata."""
     try:
         import sqlite3
-        db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "news.db")
+        db_path = database_path()
         if not os.path.exists(db_path):
             return False
             
@@ -272,7 +274,7 @@ def _mark_post_gap_baseline(company_slug: str):
     """Mark a company as having a post-gap baseline snapshot in metadata."""
     try:
         import sqlite3
-        db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "news.db")
+        db_path = database_path()
         conn = sqlite3.connect(db_path)
         cursor = conn.cursor()
         
@@ -291,47 +293,46 @@ def _mark_post_gap_baseline(company_slug: str):
     except Exception as e:
         print(f"Error marking baseline: {e}")
 
-def generate_diff(company_slug: str, current_ts: str, current_snapshot_data: List[Dict], snapshot_dir: str, diff_dir: str, logger=None):
-    """
-    Main entry point to generate differences.
-    
-    Automatically detects date gaps:
-    If elapsed time since the previous snapshot exceeds MAX_DIFF_GAP_DAYS (default 3 days),
-    or if no previous snapshot exists, the current snapshot is treated as a fresh baseline.
-    This prevents phantom additions and mass closures from corrupting hiring trend metrics.
-    """
+def generate_diff(company_slug, current_ts, current_snapshot_data, snapshot_dir, diff_dir, logger=None):
+    """File adapter for legacy tools. New runs use the same comparison in SQLite."""
+    prev_path = get_previous_snapshot_path(snapshot_dir, current_ts)
+    prev_ts, previous = None, []
+    if prev_path:
+        prev_ts = os.path.splitext(os.path.basename(prev_path))[0]
+        with open(prev_path, encoding="utf-8") as f:
+            previous = json.load(f)
+    result = build_diff(company_slug, current_ts, current_snapshot_data, prev_ts, previous, logger, check_epoch=True)
+    os.makedirs(diff_dir, exist_ok=True)
+    suffix = "_baseline" if result.get("gap_baseline") else ""
+    path = os.path.join(diff_dir, f"jobs_diff_{company_slug}_{current_ts}{suffix}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2, ensure_ascii=False)
+    return path
+
+
+def build_diff(company_slug, current_ts, current_snapshot_data, prev_ts, previous, logger=None,
+               *, check_epoch=False):
     card_map_curr = {}
     for job in current_snapshot_data:
         card = _create_job_card(job)
-        key = card["job_key"]
-        if key:
-            card_map_curr[key] = card
-
-    # Find previous snapshot
-    prev_path = get_previous_snapshot_path(snapshot_dir, current_ts)
-    prev_ts = None
-    gap_days = None
-    
-    if prev_path and os.path.exists(prev_path):
-        fname = os.path.basename(prev_path)
-        prev_ts = fname.replace(".json", "")
-        curr_d = _parse_ts_date(current_ts)
-        prev_d = _parse_ts_date(prev_ts)
-        if curr_d and prev_d:
-            gap_days = (curr_d - prev_d).days
+        if card["job_key"]:
+            card_map_curr[str(card["job_key"])] = card
+    curr_d = _parse_ts_date(current_ts)
+    prev_d = _parse_ts_date(prev_ts)
+    gap_days = (curr_d - prev_d).days if curr_d and prev_d else None
 
     # Determine if this run should be a baseline:
     # 1. No previous snapshot exists
     # 2. Elapsed time between snapshots exceeds MAX_DIFF_GAP_DAYS
     # 3. Manual post-gap restart registered in run_metadata
     is_gap = False
-    if prev_path is None:
+    if prev_ts is None:
         is_gap = True
         gap_reason = "initial snapshot"
     elif gap_days is not None and gap_days > MAX_DIFF_GAP_DAYS:
         is_gap = True
         gap_reason = f"{gap_days}-day gap between snapshots ({prev_ts} -> {current_ts}, threshold {MAX_DIFF_GAP_DAYS}d)"
-    else:
+    elif check_epoch:
         is_gap_restart, gap_end_date = _is_post_gap_restart()
         has_baseline = _has_post_gap_baseline(company_slug)
         curr_d_str = str(curr_d) if curr_d else None
@@ -370,28 +371,13 @@ def generate_diff(company_slug: str, current_ts: str, current_snapshot_data: Lis
             "changed": []
         }
 
-        os.makedirs(diff_dir, exist_ok=True)
-        diff_filename = f"jobs_diff_{company_slug}_{current_ts}_baseline.json"
-        diff_path = os.path.join(diff_dir, diff_filename)
+        return diff_output
 
-        with open(diff_path, 'w', encoding='utf-8') as f:
-            json.dump(diff_output, f, indent=2, ensure_ascii=False)
-
-        return diff_path
-
-    # Normal diff computation (consecutive daily snapshots)
     card_map_prev = {}
-    if prev_path and os.path.exists(prev_path):
-        try:
-            with open(prev_path, 'r', encoding='utf-8') as f:
-                prev_data = json.load(f)
-                for job in prev_data:
-                    card = _create_job_card(job)
-                    key = card["job_key"]
-                    if key:
-                        card_map_prev[key] = card
-        except Exception as e:
-            print(f"Error loading previous snapshot {prev_path}: {e}")
+    for job in previous:
+        card = _create_job_card(job)
+        if card["job_key"]:
+            card_map_prev[str(card["job_key"])] = card
 
     # Compute Diff
     curr_keys = set(card_map_curr.keys())
@@ -436,13 +422,4 @@ def generate_diff(company_slug: str, current_ts: str, current_snapshot_data: Lis
         "changed": changed_cards
     }
     
-    # Save
-    os.makedirs(diff_dir, exist_ok=True)
-    diff_filename = f"jobs_diff_{company_slug}_{current_ts}.json"
-    diff_path = os.path.join(diff_dir, diff_filename)
-    
-    with open(diff_path, 'w', encoding='utf-8') as f:
-        json.dump(diff_output, f, indent=2, ensure_ascii=False)
-        
-    print(f"Diff saved to {diff_path}")
-    return diff_path
+    return diff_output

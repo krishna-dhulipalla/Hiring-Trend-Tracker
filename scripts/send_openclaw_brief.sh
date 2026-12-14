@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPORT_DIR="/home/vamsi/projects/Hiring-Trend-Tracker/reports"
-CHAT_ID="-1003736855622"
-THREAD_ID="4"
-OPENCLAW_BIN="${OPENCLAW_BIN:-/home/vamsi/.npm-global/bin/openclaw}"
+REPORT_DIR="${HTT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/HiringTrendTracker}/reports"
+CHAT_ID="${CHAT_ID:?Set CHAT_ID for the optional OpenClaw notification}"
+THREAD_ID="${THREAD_ID:-4}"
+OPENCLAW_BIN="${OPENCLAW_BIN:-$HOME/.npm-global/bin/openclaw}"
 
 # Prefer the newest available report so delayed/missed runs after restart still notify correctly.
 REPORT_FILE="$(ls -1t "$REPORT_DIR"/run-report-*.json 2>/dev/null | head -n 1 || true)"

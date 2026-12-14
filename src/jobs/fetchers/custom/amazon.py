@@ -38,11 +38,9 @@ def fetch_jobs(config, max_pages=None):
     while True:
         # 1. Safety Checks
         if max_pages and page_count >= max_pages:
-            print(f"Reached max_pages {max_pages}. Stopping.")
-            break
+            raise ValueError("Incomplete amazon scan. Pagination stalled or reached its limit.")
         if page_count >= SAFE_MAX_PAGES:
-            print(f"Reached safe limit {SAFE_MAX_PAGES}. Stopping.")
-            break
+            raise ValueError("Incomplete amazon scan. Pagination stalled or reached its limit.")
             
         page_count += 1
         print(f"Fetching Amazon offset {offset}...")
@@ -51,16 +49,12 @@ def fetch_jobs(config, max_pages=None):
         current_params["offset"] = offset
         
         try:
-            resp = requests.get(url, params=current_params)
-            if resp.status_code in [429, 500, 502, 503, 504]:
-                print(f"Got {resp.status_code}, backing off...")
-                time.sleep(random.uniform(5, 10))
-                continue
+            resp = requests.get(url, params=current_params, timeout=(6, 25))
                 
             resp.raise_for_status()
             data = resp.json()
             
-            jobs_list = data.get("jobs", [])
+            jobs_list = data["jobs"]
             hits = data.get("hits", 0)
             
             if not jobs_list:
@@ -71,8 +65,7 @@ def fetch_jobs(config, max_pages=None):
             current_page_ids = [str(item.get("id_icims") or item.get("id")) for item in jobs_list]
             page_sig = tuple(current_page_ids)
             if page_sig in seen_page_signatures:
-                print(f"Duplicate page signature at offset {offset}. API looping. Stopping.")
-                break
+                raise ValueError("Incomplete amazon scan. Pagination stalled or reached its limit.")
             seen_page_signatures.add(page_sig)
 
             # 3. New Jobs Check
@@ -124,12 +117,11 @@ def fetch_jobs(config, max_pages=None):
                 all_jobs.append(job)
             
             if new_jobs_on_page == 0:
-                print(f"Offset {offset} returned {len(jobs_list)} items but all were seen before. Stopping.")
-                break
+                raise ValueError("Incomplete amazon scan. Pagination stalled or reached its limit.")
                 
             offset += limit
             
-            if offset >= hits:
+            if hits and offset >= int(hits):
                 print(f"Offset {offset} >= hits {hits}. Stopping.")
                 break
                 
@@ -144,7 +136,6 @@ def fetch_jobs(config, max_pages=None):
             time.sleep(random.uniform(1, 2))
             
         except Exception as e:
-            print(f"Error on Amazon offset {offset}: {e}")
-            break
+            raise RuntimeError(f"Could not finish amazon scan: {e}") from e
             
     return all_jobs

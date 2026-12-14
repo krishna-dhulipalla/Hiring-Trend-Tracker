@@ -3,13 +3,15 @@ import json
 import sys
 
 # Ensure src module is in path
-sys.path.append(os.getcwd())
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.news.models import init_db
 
 from src.analytics.daily_sync import sync_job_diff
 
 DATA_DIFFS_DIR = "data/diffs"
 
 def backfill_diffs():
+    init_db()
     print("Starting backfill of job diffs to DB...")
     
     if not os.path.exists(DATA_DIFFS_DIR):

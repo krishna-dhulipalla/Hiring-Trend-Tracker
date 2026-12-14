@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-REPO="/home/vamsi/projects/Hiring-Trend-Tracker"
-STAMP_FILE="$REPO/logs/cron/last_success.stamp"
-mkdir -p "$REPO/logs/cron"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+export HTT_HOME="${HTT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/HiringTrendTracker}"
+STAMP_FILE="$HTT_HOME/logs/cron/last_success.stamp"
+mkdir -p "$HTT_HOME/logs/cron"
 now=$(date +%s)
 threshold=$((8 * 3600))
 last=0

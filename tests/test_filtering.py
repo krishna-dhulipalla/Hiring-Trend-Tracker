@@ -1,9 +1,6 @@
-import sys
-import os
+import pytest
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-from src.utils import is_valid_job, normalize_title, calculate_title_score
+from src.utils import is_valid_job, is_us_eligible, parse_location, parse_posted_at
 
 test_cases = [
     # Should be ACCEPTED
@@ -15,39 +12,30 @@ test_cases = [
     ("Machine Learning Engineer", True),
     ("AI Engineer", True),
     ("Data Platform Engineer", True),
-    ("Senior MLE", True), # Abbreviation
-    ("SWE", True), # Abbreviation
-    ("Machine Leaning Engineer", True), # Typo
-    
+    ("Senior MLE", True),  # Abbreviation
+    ("SWE", True),  # Abbreviation
+    ("Machine Leaning Engineer", True),  # Typo
     # Should be REJECTED
-    ("Sales Engineer", False), # 'Sales' is hard negative? Let's check config.
+    ("Sales Engineer", False),  # 'Sales' is hard negative? Let's check config.
     ("Recruiter", False),
     ("HR Manager", False),
     ("Marketing Intern", False),
-    ("Scientist, Biology", False), # Missing ML/AI context
+    ("Scientist, Biology", False),  # Missing ML/AI context
     ("Executive Assistant", False),
-    ("Director of Engineering", False), # 'Director' is hard negative
-    ("VP of Product", False), # 'VP' is hard negative
+    ("Director of Engineering", False),  # 'Director' is hard negative
+    ("VP of Product", False),  # 'VP' is hard negative
     ("Customer Support", False),
 ]
 
-print(f"{'TITLE':<60} | {'EXPECTED':<10} | {'ACTUAL':<10} | {'RESULT':<10}")
-print("-" * 100)
 
-failures = 0
-for title, expected in test_cases:
-    actual = is_valid_job(title)
-    result = "PASS" if actual == expected else "FAIL"
-    if result == "FAIL":
-        failures += 1
-        # Debug info
-        tokens = normalize_title(title)
-        score, family = calculate_title_score(tokens)
-        print(f"DEBUG: Tokens: {tokens}, Score: {score}, Family: {family}")
-        
-    print(f"{title[:60]:<60} | {str(expected):<10} | {str(actual):<10} | {result:<10}")
+@pytest.mark.parametrize("title,expected", test_cases)
+def test_title(title, expected):
+    assert is_valid_job(title) == expected
 
-if failures == 0:
-    print("\nAll tests passed!")
-else:
-    print(f"\n{failures} tests failed.")
+
+def test_timezone_and_remote_locations():
+    assert parse_posted_at("2026-10-01T12:30:00+05:30") == "2026-10-01T07:00:00Z"
+    assert not is_us_eligible({"locations": [parse_location("London, UK"), parse_location("Remote")]})
+    assert is_us_eligible({"locations": [parse_location("San Jose, CA"), parse_location("London")]})
+    assert not parse_location("Remote - Toronto, CA")["is_us"]
+    assert not parse_location("Jerusalem")["is_us"]

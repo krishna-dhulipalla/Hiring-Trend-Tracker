@@ -2,7 +2,7 @@ import requests
 import time
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Dict, Any
 from src.utils import parse_location, parse_posted_at
 
@@ -41,7 +41,6 @@ class WorkdayAgent:
             }
 
         host = company_config["host"]
-        tenant = company_config["tenant"]
         site_slug = company_config["site_slug"]
 
         # Handle flat structure vs nested
@@ -122,8 +121,8 @@ class WorkdayAgent:
             "locations": parsed_locations,
             "location_display": location_raw,
             "posted_at": posted_at,
-            "first_seen_at": datetime.utcnow().isoformat() + "Z",
-            "last_seen_at": datetime.utcnow().isoformat() + "Z",
+            "first_seen_at": datetime.now(timezone.utc).isoformat(),
+            "last_seen_at": datetime.now(timezone.utc).isoformat(),
             "status": "open"
         }
 
@@ -135,8 +134,6 @@ class WorkdayAgent:
         - Stop when the same page repeats (tenants that ignore/loop offset).
         - De-duplicate by a stable id (jobPostingId or externalPath).
         """
-        import time
-        import requests
 
         host = company["host"]
         tenant = company["tenant"]
@@ -167,29 +164,18 @@ class WorkdayAgent:
                 "appliedFacets": applied_facets,
             }
 
-            try:
-                resp = requests.post(
-                    url, json=payload, headers=self.headers, timeout=20)
-            except Exception as e:
-                print(f"[{slug}] Request error: {e}")
-                break
-
-            # Some tenants/WAFs occasionally return non-JSON/HTML; just stop gracefully.
-            try:
-                data = resp.json()
-            except Exception:
-                # You asked to ignore non-JSON errors; stopping avoids infinite loops.
-                print(
-                    f"[{slug}] Non-JSON response encountered; stopping pagination.")
-                break
+            resp = requests.post(url, json=payload, headers=self.headers, timeout=(6, 25))
+            resp.raise_for_status()
+            data = resp.json()
 
             # Read total ONCE (page 1). Use only as a cap, not for page math.
             if first_page_total is None:
-                first_page_total = data.get("total", 0)
+                first_page_total = int(data.get("total") or 0)
 
-            page = data.get("jobPostings", []) or []
+            page = data["jobPostings"]
             if not page:
-                # (1) Normal stop condition when tenant honors offset and we're past the end.
+                if first_page_total and offset < first_page_total:
+                    raise ValueError("Workday ended before the advertised total")
                 break
 
             # Build a page signature (ordered) to detect tenants that repeat the same slice.
@@ -204,8 +190,7 @@ class WorkdayAgent:
             page_sig = tuple(page_ids)
 
             if page_sig in seen_page_signatures:
-                # (3) Tenant appears to be ignoring offset and returning the same page again.
-                break
+                raise ValueError("Workday repeated a page before completion")
             seen_page_signatures.add(page_sig)
 
             # Append only new jobs by a stable id (same precedence as above).
@@ -233,13 +218,15 @@ class WorkdayAgent:
 
             # If the tenant is shuffling the same items and we added nothing new, stop.
             if new_count == 0:
-                break
+                raise ValueError("Workday pagination stalled")
 
             # Next page (even if tenant ignores it, the repeat-signature/new_count checks protect us)
-            offset += limit
+            offset += len(page)
 
             # Gentle backoff to avoid hammering WAF/CDN on large boards
             time.sleep(0.1)
+        else:
+            raise ValueError("Workday page limit reached")
 
         return all_raw_jobs
 
@@ -248,16 +235,15 @@ class WorkdayAgent:
 _agent = WorkdayAgent()
 
 
-def fetch_jobs(company_slug: str) -> List[Dict[str, Any]]:
+def fetch_jobs(company_slug: str, config=None) -> List[Dict[str, Any]]:
     """
     Fetches jobs for a specific company slug using the WorkdayAgent.
     """
-    company_config = next(
+    company_config = config or next(
         (c for c in _agent.companies if c["company_slug"] == company_slug), None)
 
     if not company_config:
-        print(f"No Workday config for {company_slug}")
-        return []
+        raise ValueError(f"No Workday config for {company_slug}")
 
     # Returns raw jobs with injected config
     raw_jobs = _agent.fetch_company_jobs(company_config)

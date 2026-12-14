@@ -131,11 +131,9 @@ def fetch_jobs(config: Dict[str, Any], max_pages: Optional[int] = None) -> List[
     while True:
         page += 1
         if max_pages and page > max_pages:
-            print(f"Reached max_pages {max_pages}. Stopping.")
-            break
+            raise ValueError("Incomplete apple scan. Pagination stalled or reached its limit.")
         if page >= SAFE_MAX_PAGES:
-            print(f"Reached safe limit {SAFE_MAX_PAGES}. Stopping.")
-            break
+            raise ValueError("Incomplete apple scan. Pagination stalled or reached its limit.")
             
         print(f"Fetching Apple page {page}...")
 
@@ -153,11 +151,10 @@ def fetch_jobs(config: Dict[str, Any], max_pages: Optional[int] = None) -> List[
             resp.raise_for_status()
             data = resp.json()
         except Exception as e:
-            print(f"Error fetching Apple page {page}: {e}")
-            break
+            raise RuntimeError(f"Could not finish apple scan: {e}") from e
 
-        res = data.get("res") or {}
-        items = res.get("searchResults") or []
+        res = data["res"]
+        items = res["searchResults"]
 
         if not items:
             break
@@ -173,8 +170,7 @@ def fetch_jobs(config: Dict[str, Any], max_pages: Optional[int] = None) -> List[
         
         page_sig = tuple(page_ids)
         if page_sig in seen_page_signatures:
-            print(f"Duplicate page signature on page {page}. Stopping.")
-            break
+            raise ValueError("Incomplete apple scan. Pagination stalled or reached its limit.")
         seen_page_signatures.add(page_sig)
 
         # No New Jobs Check
@@ -185,8 +181,7 @@ def fetch_jobs(config: Dict[str, Any], max_pages: Optional[int] = None) -> List[
                 new_jobs_on_page += 1
         
         if new_jobs_on_page == 0:
-            print(f"Page {page} returned {len(items)} items but all were seen before. Stopping.")
-            break
+            raise ValueError("Incomplete apple scan. Pagination stalled or reached its limit.")
 
         for item in items:
             position_id = str(item.get("positionId") or "").strip() or None

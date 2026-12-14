@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, date
-from typing import Any, Dict, Iterable, List, Optional, Tuple
-import logging
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
 
-from src.news.models import get_connection
+from src.news.models import get_connection, database
 from src.jobs.diff import _parse_discipline, _parse_seniority
 
 
@@ -15,7 +14,7 @@ def _run_date(run_timestamp: str) -> str:
 
 
 def _job_key(job: Dict[str, Any]) -> Optional[str]:
-    return job.get("job_key") or job.get("id") or job.get("url")
+    return job.get("job_key") or job.get("job_id") or job.get("id") or job.get("url")
 
 
 def _percentile(sorted_vals: List[float], p: float) -> Optional[float]:
@@ -76,108 +75,105 @@ def sync_job_lifecycle(
     diff_data: Optional[Dict[str, Any]],
     *,
     window_days: int = 180,
+    conn=None,
 ) -> None:
     date_str = _run_date(run_timestamp)
 
-    conn = get_connection()
-    try:
-        c = conn.cursor()
+    if conn is None:
+        with database() as db:
+            return sync_job_lifecycle(company_slug, run_timestamp, current_snapshot_jobs, diff_data,
+                                      window_days=window_days, conn=db)
+    c = conn.cursor()
 
-        # 1) Upsert current open roles (present in snapshot)
-        for job in current_snapshot_jobs:
-            key = _job_key(job)
+    # 1) Upsert current open roles (present in snapshot)
+    for job in current_snapshot_jobs:
+        key = _job_key(job)
+        if not key:
+            continue
+        title = job.get("title") or ""
+        url = job.get("url")
+        discipline = _parse_discipline(title)
+        seniority = _parse_seniority(title)
+
+        c.execute(
+            """
+            INSERT INTO job_lifecycle
+                (company_slug, job_key, first_seen_date, last_seen_date, closed_date, title, url, discipline, seniority)
+            VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
+            ON CONFLICT(company_slug, job_key) DO UPDATE SET
+                first_seen_date=CASE WHEN job_lifecycle.closed_date IS NULL THEN job_lifecycle.first_seen_date ELSE excluded.first_seen_date END,
+                last_seen_date=excluded.last_seen_date,
+                closed_date=NULL,
+                title=excluded.title,
+                url=excluded.url,
+                discipline=excluded.discipline,
+                seniority=excluded.seniority
+            """,
+            (company_slug, str(key), date_str, date_str, title, url, discipline, seniority),
+        )
+
+    # 2) Mark removals as closed on this date (skip if gap baseline to avoid false closures)
+    is_gap_baseline = bool(diff_data.get("gap_baseline", False) or diff_data.get("summary", {}).get("post_gap_baseline", False)) if diff_data else False
+    if diff_data and not is_gap_baseline:
+        removed = diff_data.get("removed", []) or diff_data.get("details", {}).get("removed", [])
+        for card in removed:
+            key = card.get("job_key") or card.get("id") or card.get("url")
             if not key:
                 continue
-            title = job.get("title") or ""
-            url = job.get("url")
-            discipline = _parse_discipline(title)
-            seniority = _parse_seniority(title)
+            title = card.get("title") or ""
+            url = card.get("url")
+            discipline = card.get("discipline") or _parse_discipline(title)
+            seniority = card.get("seniority") or _parse_seniority(title)
 
+            # Ensure record exists, then close it
             c.execute(
                 """
                 INSERT INTO job_lifecycle
                     (company_slug, job_key, first_seen_date, last_seen_date, closed_date, title, url, discipline, seniority)
-                VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(company_slug, job_key) DO UPDATE SET
-                    last_seen_date=excluded.last_seen_date,
-                    closed_date=NULL,
+                    closed_date=excluded.closed_date,
                     title=excluded.title,
                     url=excluded.url,
                     discipline=excluded.discipline,
                     seniority=excluded.seniority
                 """,
-                (company_slug, str(key), date_str, date_str, title, url, discipline, seniority),
+                (company_slug, str(key), date_str, date_str, date_str, title, url, discipline, seniority),
             )
 
-        # 2) Mark removals as closed on this date (skip if gap baseline to avoid false closures)
-        is_gap_baseline = bool(diff_data.get("gap_baseline", False) or diff_data.get("summary", {}).get("post_gap_baseline", False)) if diff_data else False
-        if diff_data and not is_gap_baseline:
-            removed = diff_data.get("removed", []) or diff_data.get("details", {}).get("removed", [])
-            for card in removed:
-                key = card.get("job_key") or card.get("id") or card.get("url")
-                if not key:
-                    continue
-                title = card.get("title") or ""
-                url = card.get("url")
-                discipline = card.get("discipline") or _parse_discipline(title)
-                seniority = card.get("seniority") or _parse_seniority(title)
-
-                # Ensure record exists, then close it
-                c.execute(
-                    """
-                    INSERT INTO job_lifecycle
-                        (company_slug, job_key, first_seen_date, last_seen_date, closed_date, title, url, discipline, seniority)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(company_slug, job_key) DO UPDATE SET
-                        last_seen_date=excluded.last_seen_date,
-                        closed_date=excluded.closed_date,
-                        title=excluded.title,
-                        url=excluded.url,
-                        discipline=excluded.discipline,
-                        seniority=excluded.seniority
-                    """,
-                    (company_slug, str(key), date_str, date_str, date_str, title, url, discipline, seniority),
-                )
-
-        # 3) Precompute lifespan summary for dashboard speed
-        summary = compute_company_lifespan_summary(company_slug, date_str, window_days=window_days, conn=conn)
-        c.execute(
-            """
-            INSERT OR REPLACE INTO company_lifespan_daily (
-                company_slug, date, window_days, closed_roles_count,
-                median_days, p25_days, p75_days,
-                median_open_age_days,
-                pct_close_within_7d, pct_open_gt_30d, pct_open_gt_60d,
-                age_bucket_0_3, age_bucket_4_7, age_bucket_8_14, age_bucket_15_30, age_bucket_30_plus
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                company_slug,
-                date_str,
-                int(window_days),
-                int(summary.closed_roles_count),
-                summary.median_days,
-                summary.p25_days,
-                summary.p75_days,
-                summary.median_open_age_days,
-                summary.pct_close_within_7d,
-                summary.pct_open_gt_30d,
-                summary.pct_open_gt_60d,
-                int(summary.age_bucket_0_3),
-                int(summary.age_bucket_4_7),
-                int(summary.age_bucket_8_14),
-                int(summary.age_bucket_15_30),
-                int(summary.age_bucket_30_plus),
-            ),
+    # 3) Precompute lifespan summary for dashboard speed
+    summary = compute_company_lifespan_summary(company_slug, date_str, window_days=window_days, conn=conn)
+    c.execute(
+        """
+        INSERT OR REPLACE INTO company_lifespan_daily (
+            company_slug, date, window_days, closed_roles_count,
+            median_days, p25_days, p75_days,
+            median_open_age_days,
+            pct_close_within_7d, pct_open_gt_30d, pct_open_gt_60d,
+            age_bucket_0_3, age_bucket_4_7, age_bucket_8_14, age_bucket_15_30, age_bucket_30_plus
         )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            company_slug,
+            date_str,
+            int(window_days),
+            int(summary.closed_roles_count),
+            summary.median_days,
+            summary.p25_days,
+            summary.p75_days,
+            summary.median_open_age_days,
+            summary.pct_close_within_7d,
+            summary.pct_open_gt_30d,
+            summary.pct_open_gt_60d,
+            int(summary.age_bucket_0_3),
+            int(summary.age_bucket_4_7),
+            int(summary.age_bucket_8_14),
+            int(summary.age_bucket_15_30),
+            int(summary.age_bucket_30_plus),
+        ),
+    )
 
-        conn.commit()
-    except Exception as e:
-        logging.error(f"Lifespan sync failed for {company_slug}: {e}")
-        conn.rollback()
-    finally:
-        conn.close()
 
 
 def compute_company_lifespan_summary(
@@ -217,7 +213,7 @@ def compute_company_lifespan_summary(
                 cd = datetime.strptime(closed_date, "%Y-%m-%d").date()
             except Exception:
                 continue
-            days_open = float((cd - fs).days + 1)
+            days_open = float(max(1, (cd - fs).days))
             if days_open <= 0:
                 continue
             durations.append(days_open)
@@ -237,9 +233,9 @@ def compute_company_lifespan_summary(
             SELECT first_seen_date
             FROM job_lifecycle
             WHERE company_slug=?
-              AND (closed_date IS NULL OR closed_date > ?)
+              AND last_seen_date >= ? AND (closed_date IS NULL OR closed_date > ?)
             """,
-            (company_slug, as_of_date),
+            (company_slug, as_of_date, as_of_date),
         ).fetchall()
 
         age_bucket_0_3 = age_bucket_4_7 = age_bucket_8_14 = age_bucket_15_30 = age_bucket_30_plus = 0

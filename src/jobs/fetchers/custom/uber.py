@@ -31,11 +31,9 @@ def fetch_jobs(config, max_pages=None):
     while True:
         # 1. Safety Limits
         if max_pages and pages_fetched >= max_pages:
-             print(f"Reached max_pages {max_pages}. Stopping.")
-             break
+             raise ValueError("Incomplete uber scan. Pagination stalled or reached its limit.")
         if pages_fetched >= SAFE_MAX_PAGES:
-             print(f"Reached safe limit {SAFE_MAX_PAGES}. Stopping.")
-             break
+             raise ValueError("Incomplete uber scan. Pagination stalled or reached its limit.")
              
         pages_fetched += 1
         print(f"Fetching Uber page {page}...")
@@ -54,17 +52,13 @@ def fetch_jobs(config, max_pages=None):
         }
         
         try:
-            resp = requests.post(url, json=current_payload, headers=headers)
+            resp = requests.post(url, json=current_payload, headers=headers, timeout=(6, 25))
             
-            if resp.status_code in [429, 500, 502, 503, 504]:
-                print(f"Got {resp.status_code}, backing off...")
-                time.sleep(random.uniform(5, 10))
-                continue
                 
             resp.raise_for_status()
             data = resp.json()
             
-            results = data.get("data", {}).get("results", [])
+            results = data["data"]["results"]
             total_hits = data.get("data", {}).get("totalDocuments", 0)
             
             if not results:
@@ -76,8 +70,7 @@ def fetch_jobs(config, max_pages=None):
             current_page_ids = [str(item.get("id")) for item in results]
             page_sig = tuple(current_page_ids)
             if page_sig in seen_page_signatures:
-                print(f"Duplicate page signature detected on page {page}. API looping. Stopping.")
-                break
+                raise ValueError("Incomplete uber scan. Pagination stalled or reached its limit.")
             seen_page_signatures.add(page_sig)
 
             # 3. No New Jobs Check
@@ -138,8 +131,7 @@ def fetch_jobs(config, max_pages=None):
             # If the page had items but ANY of them were seen before? 
             # Actually, safer: if NO new items were found, stop.
             if new_jobs_on_page == 0:
-                print(f"Page {page} returned {len(results)} items but all were seen before. Stopping.")
-                break
+                raise ValueError("Incomplete uber scan. Pagination stalled or reached its limit.")
                 
             if len(results) < size:
                 break
@@ -151,10 +143,6 @@ def fetch_jobs(config, max_pages=None):
             time.sleep(random.uniform(1, 2))
             
         except Exception as e:
-            print(f"Error on Uber page {page}: {e}")
-            if 'resp' in locals():
-                print(f"Status: {resp.status_code}")
-                # print(f"Body: {resp.text[:500]}")
-            break
+            raise RuntimeError(f"Could not finish uber scan: {e}") from e
             
     return all_jobs

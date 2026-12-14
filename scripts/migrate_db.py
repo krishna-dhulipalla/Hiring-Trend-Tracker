@@ -1,7 +1,11 @@
 import sqlite3
 import os
 
-DB_PATH = "news.db"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.news.models import db_path
+DB_PATH = db_path()
 
 def migrate():
     if not os.path.exists(DB_PATH):

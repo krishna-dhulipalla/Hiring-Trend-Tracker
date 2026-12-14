@@ -86,9 +86,6 @@ def fetch_jobs(config: Dict[str, Any], max_pages: Optional[int] = None) -> List[
     variables = json.loads(variables_raw) if isinstance(variables_raw, str) else dict(variables_raw)
     variables.setdefault("search_input", {})
 
-    rpp = config.get("results_per_page") or variables["search_input"].get("results_per_page") or 50
-    # variables["search_input"]["results_per_page"] = rpp # This seems to cause noncoercible error
-
     session = requests.Session()
 
     headers = {
