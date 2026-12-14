@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional, Tuple
 import logging
 import math
@@ -156,7 +156,8 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
             (company_slug, prev_start, run_date),
         ).fetchall()
         window_opens = [(d, int(v)) for d, v in open_rows if d >= start and d <= run_date]
-        if len(window_opens) >= 2:
+        # Never turn a reset in the middle of the window into a mover.
+        if len(window_opens) >= 2 and len(window_opens) == len(daily):
             open_delta = window_opens[-1][1] - window_opens[0][1]
         else:
             open_delta = None
@@ -319,6 +320,9 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
         if mix_shift and mix_shift_reason:
             triggers.append(mix_shift_reason)
 
+        if is_sparse_data:
+            state = label = "Collecting"
+            triggers.clear()
         is_mover = len(triggers) > 0
         mover_reason = "; ".join(triggers) if triggers else "Low signal this week"
 
@@ -358,7 +362,7 @@ def compute_company_signal(company_slug: str, run_date: str, *, lookback_days: i
         # Volatility penalty
         score -= 10.0 * math.tanh(volatility / 10.0)
 
-        score = _clamp(score, 0.0, 100.0)
+        score = 50.0 if is_sparse_data else _clamp(score, 0.0, 100.0)
 
         return CompanySignal(
             company_slug=company_slug,
@@ -389,7 +393,7 @@ def compute_and_store_signals(run_timestamp: str, *, lookback_days: int = 7) -> 
         companies = c.execute("SELECT DISTINCT company_slug FROM job_diffs_daily").fetchall()
         slugs = [r[0] for r in companies] if companies else []
 
-        now_iso = datetime.utcnow().isoformat()
+        now_iso = datetime.now(timezone.utc).isoformat()
         for slug in slugs:
             sig = compute_company_signal(slug, run_date, lookback_days=lookback_days)
             c.execute(
@@ -429,5 +433,6 @@ def compute_and_store_signals(run_timestamp: str, *, lookback_days: int = 7) -> 
     except Exception as e:
         logging.error(f"Signal engine failed: {e}")
         conn.rollback()
+        raise
     finally:
         conn.close()

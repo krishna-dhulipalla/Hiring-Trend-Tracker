@@ -1,15 +1,45 @@
-import sqlite3
-import json
+"""Shared database for the CLI, desktop, analytics and Streamlit."""
 import os
-from datetime import datetime
+import sqlite3
+from contextlib import closing, contextmanager
+from pathlib import Path
 
-DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "news.db")
+
+def home() -> Path:
+    if override := os.getenv("HTT_HOME"):
+        return Path(override).expanduser().resolve()
+    if os.name == "nt":
+        return Path(os.environ["LOCALAPPDATA"]) / "HiringTrendTracker"
+    return Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "HiringTrendTracker"
+
+
+def db_path():
+    return home() / "news.db"
+
 
 def get_connection():
-    return sqlite3.connect(DB_PATH)
+    home().mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path().resolve().as_uri(), timeout=20, uri=True)
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+@contextmanager
+def database():
+    with closing(get_connection()) as conn, conn:
+        yield conn
+
 
 def init_db():
-    conn = get_connection()
+    from src.companies import seed
+    with database() as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("BEGIN IMMEDIATE")
+        _schema(conn)
+        seed(conn)
+
+
+def _schema(conn):
     c = conn.cursor()
 
     def _ensure_column(table: str, column: str, ddl: str) -> None:
@@ -188,9 +218,34 @@ def init_db():
         )
     ''')
     
-    conn.commit()
-    conn.close()
+    _ensure_column("job_diffs_daily", "is_gap_baseline", "is_gap_baseline INTEGER DEFAULT 0")
+    _ensure_column("normalized_news", "company_name", "company_name TEXT")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_news_company_date ON normalized_news(company_slug, published_at)")
+    c.execute("""CREATE TABLE IF NOT EXISTS companies (
+        slug TEXT PRIMARY KEY COLLATE NOCASE, name TEXT NOT NULL, ats TEXT NOT NULL,
+        ticker TEXT, config TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+    )""")
+    for table in ("job_snapshots", "job_changes"):
+        c.execute(f"""CREATE TABLE IF NOT EXISTS {table} (
+            company_slug TEXT NOT NULL, date TEXT NOT NULL, run_timestamp TEXT NOT NULL,
+            payload BLOB NOT NULL, PRIMARY KEY(company_slug, date)
+        )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS runs (
+        id INTEGER PRIMARY KEY, task TEXT NOT NULL, origin TEXT NOT NULL,
+        started TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished TEXT, status TEXT NOT NULL,
+        completed INTEGER DEFAULT 0, total INTEGER DEFAULT 0, message TEXT, cancel INTEGER DEFAULT 0
+    )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS run_log (
+        id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, message TEXT NOT NULL, error INTEGER NOT NULL
+    )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_run_log_run ON run_log(run_id)")
+    c.execute("""CREATE TABLE IF NOT EXISTS schedule (
+        id INTEGER PRIMARY KEY CHECK(id = 1), task TEXT NOT NULL, expression TEXT NOT NULL,
+        next_run TEXT, enabled INTEGER NOT NULL
+    )""")
+
 
 if __name__ == "__main__":
     init_db()
-    print(f"Database initialized at {DB_PATH}")
+    print(f"Database initialized at {db_path()}")

@@ -1,20 +1,19 @@
 import requests
 import datetime
-from src.utils import parse_location, parse_posted_at
+from src.utils import parse_location
 
 def fetch_jobs(company_slug):
     """
     Fetches jobs from the Lever API for a given company.
     """
     url = f"https://api.lever.co/v0/postings/{company_slug}?mode=json"
-    try:
-        response = requests.get(url)
-        response.raise_for_status()
-        raw_jobs = response.json()
-        return raw_jobs
-    except requests.RequestException as e:
-        print(f"Error fetching Lever jobs for {company_slug}: {e}")
-        return []
+    response = requests.get(url, timeout=(6, 25))
+    response.raise_for_status()
+    jobs = response.json()
+    if not isinstance(jobs, list):
+        raise ValueError("Invalid job board response")
+    return jobs
+
 
 def normalize_job(job):
     """
@@ -35,6 +34,9 @@ def normalize_job(job):
         
     parsed_locations = [parse_location(l) for l in all_loc_strings]
     
+    if country and country.upper() not in {"US", "USA", "UNITED STATES"}:
+        for loc in parsed_locations:
+            loc.update(is_us=False, has_non_us_marker=True, country_code=country)
     if str(job.get("workplaceType")).lower() == "remote":
         if not any(pl["is_remote"] for pl in parsed_locations):
             parsed_locations.append(parse_location("Remote"))
@@ -44,8 +46,8 @@ def normalize_job(job):
     created_at_ms = job.get("createdAt")
     if created_at_ms:
         # Convert ms to ISO
-        dt = datetime.datetime.utcfromtimestamp(created_at_ms / 1000.0)
-        posted_at = dt.isoformat() + "Z"
+        dt = datetime.datetime.fromtimestamp(created_at_ms / 1000.0, datetime.timezone.utc)
+        posted_at = dt.isoformat()
     else:
         posted_at = None
         
@@ -59,7 +61,7 @@ def normalize_job(job):
         "locations": parsed_locations,
         "location_display": loc_str,
         "posted_at": posted_at,
-        "first_seen_at": datetime.datetime.utcnow().isoformat() + "Z",
-        "last_seen_at": datetime.datetime.utcnow().isoformat() + "Z",
+        "first_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "last_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "status": "open"
     }

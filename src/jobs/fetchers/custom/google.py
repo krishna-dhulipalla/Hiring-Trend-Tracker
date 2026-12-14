@@ -3,6 +3,7 @@ import requests
 import time
 import random
 import re
+from hashlib import sha256
 from bs4 import BeautifulSoup
 from src.utils import parse_location
 
@@ -33,21 +34,15 @@ def fetch_jobs(config, max_pages=None):
     
     while True:
         if max_pages and page > max_pages:
-            print(f"Reached max_pages {max_pages}. Stopping.")
-            break
+            raise ValueError("Incomplete google scan. Pagination stalled or reached its limit.")
         if page >= SAFE_MAX_PAGES:
-            print(f"Reached safe limit {SAFE_MAX_PAGES}. Stopping.")
-            break
+            raise ValueError("Incomplete google scan. Pagination stalled or reached its limit.")
             
         target_url = f"{base_url}&page={page}"
         print(f"Fetching Google page {page}...")
         
         try:
-            resp = requests.get(target_url)
-            if resp.status_code in [429, 500, 502, 503, 504]:
-                print(f"Got {resp.status_code}, backing off...")
-                time.sleep(random.uniform(5, 10))
-                continue
+            resp = requests.get(target_url, timeout=(6, 25))
             
             resp.raise_for_status()
             soup = BeautifulSoup(resp.text, 'html.parser')
@@ -55,6 +50,8 @@ def fetch_jobs(config, max_pages=None):
             cards = soup.select('ul.spHGqe > li.lLd3Je')
             
             if not cards:
+                if page == 1:
+                    raise ValueError("No Google Careers cards found")
                 print(f"No cards found on page {page}. Stopping.")
                 break
                 
@@ -86,9 +83,9 @@ def fetch_jobs(config, max_pages=None):
                 
                 if not job_id:
                     if item_url:
-                        job_id = str(abs(hash(item_url)))
+                        job_id = sha256(item_url.encode()).hexdigest()
                     else:
-                        job_id = str(abs(hash(title + str(raw_locs))))
+                        job_id = sha256(str((title, raw_locs)).encode()).hexdigest()
                 
                 page_ids.append(job_id)
                 
@@ -122,13 +119,11 @@ def fetch_jobs(config, max_pages=None):
             # Duplicate Page Check
             page_sig = tuple(page_ids)
             if page_sig in seen_page_signatures:
-                print(f"Duplicate page signature on page {page}. Stopping.")
-                break
+                raise ValueError("Incomplete google scan. Pagination stalled or reached its limit.")
             seen_page_signatures.add(page_sig)
             
             if new_jobs_on_page == 0:
-                print(f"Page {page} returned {len(page_jobs)} items but all were seen before. Stopping.")
-                break
+                raise ValueError("Incomplete google scan. Pagination stalled or reached its limit.")
 
             all_jobs.extend(page_jobs)
             
@@ -140,7 +135,6 @@ def fetch_jobs(config, max_pages=None):
             time.sleep(random.uniform(1, 2))
             
         except Exception as e:
-            print(f"Error on page {page}: {e}")
-            break
+            raise RuntimeError(f"Could not finish google scan: {e}") from e
             
     return all_jobs

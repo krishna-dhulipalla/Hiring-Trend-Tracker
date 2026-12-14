@@ -1,27 +1,15 @@
 import os
-import json
-import sqlite3
+import sys
 import pandas as pd
 from datetime import datetime, timedelta
-import glob
 
-# Constants
-BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-DB_PATH = os.path.join(BASE_DIR, "news.db")
-COMPANIES_PATH = os.path.join(BASE_DIR, "src", "config", "companies.json")
-DATA_DIFFS_DIR = os.path.join(BASE_DIR, "data", "diffs")
-DATA_FILTERED_DIR = os.path.join(BASE_DIR, "data", "filtered")
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from src.companies import companies as get_companies
+from src.news.models import get_connection, database, init_db
+from src.storage import unpack
 
-def get_connection():
-    """Returns a connection to the SQLite database."""
-    return sqlite3.connect(DB_PATH, check_same_thread=False)
+init_db()
 
-def get_companies():
-    """Returns a list of companies from src/companies.json."""
-    if not os.path.exists(COMPANIES_PATH):
-        return []
-    with open(COMPANIES_PATH, 'r', encoding='utf-8') as f:
-        return json.load(f)
 
 def get_starred_companies():
     """Returns a list of starred company slugs."""
@@ -53,52 +41,10 @@ def toggle_star(slug):
         conn.close()
 
 def get_open_job_count(slug, ats_type=None):
-    """
-    Returns total open filtered jobs by finding the latest snapshot in data/filtered.
-    If ats_type is not provided, tries to find it.
-    """
-    slug_safe = slug.replace(" ", "_").lower()
-    
-    # If we don't know ATS, searching might be slow, but let's try assuming structure:
-    # data/filtered/{ats}/{slug}/[timestamp].json
-    
-    # Find slug dir
-    target_dir = None
-    if ats_type:
-        path = os.path.join(DATA_FILTERED_DIR, ats_type, slug)
-        if os.path.isdir(path):
-            target_dir = path
-    
-    if not target_dir:
-        # Search all ATS
-        if os.path.exists(DATA_FILTERED_DIR):
-            for ats in os.listdir(DATA_FILTERED_DIR):
-                 path = os.path.join(DATA_FILTERED_DIR, ats, slug)
-                 if os.path.isdir(path):
-                     target_dir = path
-                     break
-    
-    if not target_dir:
-        return 0
-        
-    # Find latest json file
-    # Files are named by timestamp, so mapping sort works
-    try:
-        files = glob.glob(os.path.join(target_dir, "*.json"))
-        if not files:
-            return 0
-            
-        # Get latest file by string creation time or filename (iso format sorts correctly)
-        latest_file = max(files, key=os.path.basename)
-        
-        with open(latest_file, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-            if isinstance(data, list):
-                return len(data)
-            return 0
-    except Exception as e:
-        print(f"Error reading open jobs for {slug}: {e}")
-        return 0
+    with database() as db:
+        row = db.execute("""SELECT open_now_count FROM company_open_now_daily
+                         WHERE company_slug=? ORDER BY date DESC LIMIT 1""", (slug,)).fetchone()
+        return row[0] if row else 0
 
 
 def _get_latest_date(table_name: str) -> str | None:
@@ -359,86 +305,30 @@ def get_company_news_daily(company_slug=None, start_date=None, end_date=None):
     return df
 
 def get_diff_for(company_slug, date_str):
-    found_file = None
-    if os.path.exists(DATA_DIFFS_DIR):
-        for ats in os.listdir(DATA_DIFFS_DIR):
-            ats_dir = os.path.join(DATA_DIFFS_DIR, ats)
-            if not os.path.isdir(ats_dir): continue
-            slug_dir = os.path.join(ats_dir, company_slug)
-            if os.path.isdir(slug_dir):
-                for filename in os.listdir(slug_dir):
-                    if filename.endswith(".json") and date_str in filename:
-                        found_file = os.path.join(slug_dir, filename)
-                        break
-            if found_file: break
-    if found_file and os.path.exists(found_file):
-        try:
-            with open(found_file, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"Error reading diff file {found_file}: {e}")
-            return None
-    return None
+    with database() as db:
+        row = db.execute("SELECT payload FROM job_changes WHERE company_slug=? AND date=?",
+                         (company_slug, date_str)).fetchone()
+        return unpack(row[0]) if row else None
+
 
 def get_available_diff_dates(company_slug):
-    dates = set()
-    if os.path.exists(DATA_DIFFS_DIR):
-        for ats in os.listdir(DATA_DIFFS_DIR):
-            ats_dir = os.path.join(DATA_DIFFS_DIR, ats)
-            if not os.path.isdir(ats_dir): continue
-            slug_dir = os.path.join(ats_dir, company_slug)
-            if os.path.isdir(slug_dir):
-                for filename in os.listdir(slug_dir):
-                    if not filename.endswith(".json"): continue
-                    try:
-                        parts = filename.replace(".json", "").split("_")
-                        ts_str = parts[-1] 
-                        if len(ts_str) >= 10:
-                            dates.add(ts_str[:10])
-                    except: pass
-    return sorted(list(dates), reverse=True)
+    with database() as db:
+        return [r[0] for r in db.execute(
+            "SELECT date FROM job_changes WHERE company_slug=? ORDER BY date DESC", (company_slug,)
+        )]
+
 
 def get_recent_added_jobs(days_back=7, end_date=None):
-    if end_date is None:
-        end_date = get_latest_data_date()
-    end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
-    start_date = (end_dt - timedelta(days=days_back)).strftime("%Y-%m-%d")
-    all_added_jobs = []
-    companies = get_companies()
-    
-    for company in companies:
-        slug = company["slug"]
-        ats = company["ats"]
-        slug_dir = os.path.join(DATA_DIFFS_DIR, ats, slug)
-        
-        if not os.path.exists(slug_dir): continue
-        
-        for filename in os.listdir(slug_dir):
-            if not filename.endswith(".json"): continue
-            try:
-                # Safer parsing
-                parts = filename.replace(".json", "").split("_")
-                ts_str = parts[-1]
-                if len(ts_str) < 10: continue
-                file_date = ts_str[:10]
-                
-                if start_date <= file_date <= end_date:
-                    filepath = os.path.join(slug_dir, filename)
-                    with open(filepath, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-                        # Support top-level or nested added
-                        added = data.get("added", [])
-                        if not added:
-                            added = data.get("details", {}).get("added", [])
-                            
-                        for job in added:
-                            job["_company"] = slug
-                            job["_date_added"] = file_date
-                            all_added_jobs.append(job)
-                            
-            except Exception: continue
-            
-    return all_added_jobs
+    end_date = end_date or get_latest_data_date()
+    with database() as db:
+        rows = db.execute("""
+            SELECT j.company_slug, j.date, j.payload FROM job_changes j
+            JOIN companies c ON j.company_slug=c.slug AND c.enabled=1
+            WHERE j.date BETWEEN date(?, ?) AND ? ORDER BY j.date DESC
+        """, (end_date, f"-{days_back-1} days", end_date))
+        return [dict(job, _company=slug, _date_added=day)
+                for slug, day, blob in rows for job in unpack(blob)["added"]]
+
 
 def get_global_stats(days_back=14, end_date=None):
     """

@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 import argparse
 import json
-import os
-import sqlite3
-from datetime import datetime
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / 'news.db'
-REPORT_DIR = ROOT / 'reports'
+sys.path.insert(0, str(ROOT))
+from src.news.models import get_connection, home, init_db
 
 
 def q(conn, sql, params=()):
@@ -25,14 +24,14 @@ def latest_date(conn, table):
 
 
 def build_report(run_date=None, lookback_days=7):
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_connection()
     try:
         if run_date is None:
             run_date = latest_date(conn, 'company_signals_daily') or latest_date(conn, 'job_diffs_daily')
         if run_date is None:
-            raise SystemExit('No analytics data found in news.db')
+            raise ValueError('Run a job scan before generating a report.')
 
-        start = datetime.strptime(run_date, '%Y-%m-%d')
+        datetime.strptime(run_date, '%Y-%m-%d')
         # keep SQL simple; use SQLite date arithmetic
 
         board = q(conn, """
@@ -55,6 +54,7 @@ def build_report(run_date=None, lookback_days=7):
                 COALESCE(w.added_window, 0) - COALESCE(w.removed_window, 0) AS net_window,
                 COALESCE(o.open_now_count, 0) AS open_now_count
             FROM company_signals_daily s
+            JOIN companies c ON c.slug=s.company_slug AND c.enabled=1
             LEFT JOIN (
                 SELECT
                     company_slug,
@@ -67,7 +67,9 @@ def build_report(run_date=None, lookback_days=7):
                 GROUP BY company_slug
             ) w ON w.company_slug = s.company_slug
             LEFT JOIN company_open_now_daily o
-              ON o.company_slug = s.company_slug AND o.date = s.date
+              ON o.company_slug = s.company_slug AND o.date = (
+                  SELECT MAX(date) FROM company_open_now_daily WHERE company_slug=s.company_slug AND date<=s.date
+              )
             WHERE s.date = ? AND s.lookback_days = ?
             ORDER BY s.momentum_score DESC, s.company_slug ASC
         """, (run_date, f'-{lookback_days-1} days', run_date, run_date, int(lookback_days)))
@@ -85,7 +87,7 @@ def build_report(run_date=None, lookback_days=7):
 
         report = {
             'report_type': 'hiring-trend-tracker-run-report',
-            'generated_at': datetime.utcnow().isoformat() + 'Z',
+            'generated_at': datetime.now(timezone.utc).isoformat(),
             'run_date': run_date,
             'lookback_days': int(lookback_days),
             'summary': {
@@ -109,6 +111,20 @@ def build_report(run_date=None, lookback_days=7):
         conn.close()
 
 
+def write_report(run_date=None, lookback_days=7, output=None):
+    report = build_report(run_date, lookback_days)
+    folder = home() / "reports"
+    folder.mkdir(parents=True, exist_ok=True)
+    out = Path(output) if output else folder / f"run-report-{report['run_date']}.json"
+    temp = out.with_suffix(".json.tmp")
+    temp.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    temp.replace(out)
+    for stale in sorted(folder.glob("run-report-????-??-??.json"))[:-60]:
+        if stale != out:
+            stale.unlink(missing_ok=True)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description='Generate agent-friendly run report from Hiring Trend Tracker analytics DB')
     ap.add_argument('--date', dest='run_date', help='Run date in YYYY-MM-DD')
@@ -116,11 +132,8 @@ def main():
     ap.add_argument('--output', help='Output JSON path')
     args = ap.parse_args()
 
-    report = build_report(run_date=args.run_date, lookback_days=args.lookback_days)
-    REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    out = Path(args.output) if args.output else REPORT_DIR / f"run-report-{report['run_date']}.json"
-    out.write_text(json.dumps(report, indent=2), encoding='utf-8')
-    print(str(out))
+    init_db()
+    print(write_report(args.run_date, args.lookback_days, args.output))
 
 
 if __name__ == '__main__':

@@ -213,3 +213,11 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Runtime files must stay outside version control
+*.db
+*.db-*
+*.sqlite*
+/reports/
+/import_log.txt
+*.log

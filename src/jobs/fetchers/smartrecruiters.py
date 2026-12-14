@@ -7,15 +7,27 @@ def fetch_jobs(company_slug):
     Fetches jobs from SmartRecruiters API.
     """
     url = f"https://api.smartrecruiters.com/v1/companies/{company_slug}/postings"
-    try:
-        response = requests.get(url)
+    jobs = []
+    offset = 0
+    seen = set()
+    for _ in range(1000):
+        response = requests.get(url, params={"offset": offset, "limit": 100}, timeout=(6, 25))
         response.raise_for_status()
         data = response.json()
-        raw_jobs = data.get('content', [])
-        return raw_jobs
-    except requests.RequestException as e:
-        print(f"Error fetching SmartRecruiters jobs for {company_slug}: {e}")
-        return []
+        page = data["content"]
+        total = int(data["totalFound"])
+        if not page and not total and not offset:
+            return []
+        new = [item for item in page if item["id"] not in seen]
+        if not new:
+            raise ValueError("Incomplete SmartRecruiters response")
+        seen.update(j["id"] for j in new)
+        jobs.extend(new)
+        offset += len(page)
+        if offset >= total:
+            return jobs
+    raise ValueError("SmartRecruiters page limit reached")
+
 
 def normalize_job(job):
     """
@@ -41,6 +53,8 @@ def normalize_job(job):
             loc_str = f"Remote - {loc_str}"
     
     parsed_locations = [parse_location(loc_str)]
+    if country and country.upper() not in {"US", "USA", "UNITED STATES"}:
+        parsed_locations[0].update(is_us=False, has_non_us_marker=True, country_code=country)
     
     # Date
     # releasedDate or createdOn
@@ -61,7 +75,7 @@ def normalize_job(job):
         "locations": parsed_locations,
         "location_display": loc_str,
         "posted_at": posted_at,
-        "first_seen_at": datetime.datetime.utcnow().isoformat() + "Z",
-        "last_seen_at": datetime.datetime.utcnow().isoformat() + "Z",
+        "first_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "last_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "status": "open"
     }

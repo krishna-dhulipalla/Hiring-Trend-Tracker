@@ -4,8 +4,10 @@ import glob
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.news.models import init_db, get_connection
-from src.jobs.diff import _parse_discipline, _parse_seniority
+from src.jobs.diff import MAX_DIFF_GAP_DAYS, _parse_discipline, _parse_seniority
 from src.analytics.lifespan import compute_company_lifespan_summary
 from src.analytics.signal_engine import compute_company_signal
 
@@ -116,7 +118,7 @@ def backfill_from_snapshots(filtered_root: str = "data/filtered") -> None:
                     try:
                         p_d = datetime.strptime(prev_date_str, "%Y-%m-%d").date()
                         c_d = datetime.strptime(date_str, "%Y-%m-%d").date()
-                        if (c_d - p_d).days > 3:
+                        if (c_d - p_d).days > MAX_DIFF_GAP_DAYS:
                             # Date gap detected: treat this snapshot as a fresh baseline, do not falsely close jobs
                             prev_keys = set()
                     except Exception:
@@ -125,14 +127,13 @@ def backfill_from_snapshots(filtered_root: str = "data/filtered") -> None:
                 if prev_keys:
                     removed = prev_keys - curr_keys
                     if removed:
-                        close_rows = [(company_slug, rk, date_str, date_str) for rk in removed]
                         cur.executemany(
                             """
                             UPDATE job_lifecycle
-                            SET last_seen_date=?, closed_date=?
+                            SET closed_date=?
                             WHERE company_slug=? AND job_key=?
                             """,
-                            [(date_str, date_str, company_slug, rk) for rk in removed],
+                            [(date_str, company_slug, rk) for rk in removed],
                         )
 
                 prev_keys = curr_keys

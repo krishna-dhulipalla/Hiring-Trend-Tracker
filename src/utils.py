@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 import dateutil.parser
 import logging
 import os
+from functools import lru_cache
+from src.news.models import home
 from src.config import HARD_NEGATIVES, ABBREVIATIONS, ROLE_FAMILIES, SPECIAL_TOKENS
 
 def setup_logging(run_timestamp):
@@ -12,9 +14,11 @@ def setup_logging(run_timestamp):
     - File log: Detailed info (logs/YYYY-MM-DD.log)
     - Console log: warnings/errors or explicit info.
     """
-    log_dir = "logs"
-    if not os.path.exists(log_dir):
-        os.makedirs(log_dir)
+    log_dir = home() / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    for stale in sorted(log_dir.glob("????-??-??.log"))[:-29]:
+        if stale.stem != run_timestamp[:10]:
+            stale.unlink(missing_ok=True)
     
     # Use date for daily log file
     date_str = run_timestamp.split('T')[0]
@@ -34,7 +38,11 @@ def setup_logging(run_timestamp):
     console_handler.setFormatter(logging.Formatter('%(message)s'))
     
     # Remove existing handlers to avoid duplicates
-    logger.handlers = []
+    for handler in logger.handlers[:]:
+        if getattr(handler, "tracker", False):
+            logger.removeHandler(handler)
+            handler.close()
+    file_handler.tracker = console_handler.tracker = True
     
     logger.addHandler(file_handler)
     logger.addHandler(console_handler)
@@ -66,6 +74,14 @@ NON_US_REGIONS = {
 # ---------------------------------------------------------------------------
 
 def parse_location(location_name):
+    if isinstance(location_name, dict):
+        location_name = ", ".join(str(location_name.get(k)) for k in ("city", "state", "country", "name")
+                                  if location_name.get(k))
+    return _parse_location(location_name).copy()
+
+
+@lru_cache(maxsize=8192)
+def _parse_location(location_name):
     """
     Parses a location string into a structured dictionary.
     Strict US detection rules applied.
@@ -102,15 +118,15 @@ def parse_location(location_name):
     is_us = False
     
     # Rule A: Explicit US Country Name
-    if any(x in loc_lower for x in ["united states", "usa", "u.s."]) or re.search(r'\b(us)\b', loc_lower):
+    if re.search(r"\b(?:united states|usa|u\.s\.|us\b)", loc_lower):
         is_us = True
         
     # Rule B: US- Prefix
-    if "us-" in loc_lower: 
+    if loc_lower.startswith("us-"):
         is_us = True
 
     # Rule C: State Codes
-    if not is_us:
+    if not is_us and not has_non_us_marker:
         # Standard US State codes
         us_state_codes = [
             "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", 
@@ -127,7 +143,7 @@ def parse_location(location_name):
                  break
 
     # Rule D: Full State Names
-    if not is_us:
+    if not is_us and not has_non_us_marker:
         full_state_names = [
             "alabama", "alaska", "arizona", "arkansas", "california", "colorado", 
             "connecticut", "delaware", "florida", "georgia", "hawaii", "idaho", 
@@ -141,7 +157,7 @@ def parse_location(location_name):
             "west virginia", "wisconsin", "wyoming", "district of columbia"
         ]
         for state in full_state_names:
-            if state in loc_lower:
+            if re.search(r"\b" + state + r"\b", loc_lower):
                 is_us = True
                 break
                 
@@ -192,25 +208,25 @@ def parse_posted_at(date_string):
             match = re.search(r'(\d+)\+?\s*days?', lower_date)
             if match:
                 days_ago = int(match.group(1))
-                dt = datetime.utcnow() - timedelta(days=days_ago)
+                dt = datetime.now(timezone.utc) - timedelta(days=days_ago)
                 return dt.isoformat()
             
             if "today" in lower_date:
-                return datetime.utcnow().isoformat()
+                return datetime.now(timezone.utc).isoformat()
             
             if "yesterday" in lower_date:
-                return (datetime.utcnow() - timedelta(days=1)).isoformat()
+                return (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
             
             # "30+ days ago" usually handled by regex above, but check just in case
             if "30+" in lower_date:
-                 dt = datetime.utcnow() - timedelta(days=30)
+                 dt = datetime.now(timezone.utc) - timedelta(days=30)
                  return dt.isoformat()
 
         # 2. Handle "Today", "Yesterday" without "ago"
         if lower_date == "posted today" or lower_date == "today":
-             return datetime.utcnow().isoformat()
+             return datetime.now(timezone.utc).isoformat()
         if lower_date == "posted yesterday" or lower_date == "yesterday":
-             return (datetime.utcnow() - timedelta(days=1)).isoformat()
+             return (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
 
         # 3. Absolute Date Parsing
         # Use dateutil for robust parsing
@@ -226,7 +242,7 @@ def parse_posted_at(date_string):
              return dt.strftime("%Y-%m-%dT%H:%M:%S") + "Z"
         else:
             # Convert to UTC
-            dt_utc = dt.astimezone(datetime.timezone.utc)
+            dt_utc = dt.astimezone(timezone.utc)
             return dt_utc.isoformat().replace("+00:00", "Z")
 
     except Exception:
@@ -245,16 +261,11 @@ def is_us_eligible(job):
     if not locations:
         return False
         
-    for loc in locations:
-        # 1. Explicit US
-        if loc.get("is_us"):
-            return True
-            
-        # 2. Remote + No Non-US marker
-        if loc.get("is_remote") and not loc.get("has_non_us_marker"):
-            return True
-            
-    return False
+    return any(loc.get("is_us") for loc in locations) or (
+        any(loc.get("is_remote") for loc in locations)
+        and not any(loc.get("has_non_us_marker") for loc in locations)
+    )
+
 
 def normalize_title(title):
 
@@ -325,7 +336,7 @@ def calculate_title_score(tokens):
         
         # Check strong phrases (+2)
         for phrase in rules["strong_phrases"]:
-            if phrase in title_text:
+            if f" {phrase} " in f" {title_text} ":
                 score += 2
                 # If we match a strong phrase, we can probably stop or just take it
         
@@ -333,7 +344,7 @@ def calculate_title_score(tokens):
         # We want at least one core keyword to consider it relevant if no strong phrase
         has_core = False
         for core in rules["core"]:
-            if core in title_text: # Simple substring check for multi-word cores
+            if f" {core} " in f" {title_text} ": # Simple substring check for multi-word cores
                 has_core = True
                 break
         
@@ -357,6 +368,7 @@ def calculate_title_score(tokens):
 
     return max_score, best_family
 
+@lru_cache(maxsize=16384)
 def is_valid_job(title):
     """
     Main entry point for filtering.

@@ -1,9 +1,5 @@
-requests
-gnews
-finnhub-python
-textblob
-python-dotenv
+-r requirements-core.txt
+pywebview==6.2.1; sys_platform == "win32"
 streamlit
 altair
 pandas
-python-dateutil

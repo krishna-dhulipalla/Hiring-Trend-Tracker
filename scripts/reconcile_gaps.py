@@ -10,15 +10,12 @@ are clean and free of phantom spikes.
 
 import os
 import sys
-import glob
-import json
-import sqlite3
 from datetime import datetime
 
 # Ensure repo root is in path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from src.news.models import get_connection
+from src.news.models import get_connection, init_db
 from src.analytics.signal_engine import compute_and_store_signals
 
 MAX_DIFF_GAP_DAYS = int(os.getenv("MAX_DIFF_GAP_DAYS", "3"))
@@ -34,6 +31,7 @@ def _parse_ts_date(ts_str):
 
 def reconcile_gaps():
     print(f"Scanning job_diffs_daily for gaps > {MAX_DIFF_GAP_DAYS} days...")
+    init_db()
     conn = get_connection()
     cur = conn.cursor()
 
@@ -52,10 +50,10 @@ def reconcile_gaps():
     SELECT rowid, company_slug, date, prev_date, added_count, removed_count
     FROM DateDiffs
     WHERE prev_date IS NOT NULL 
-      AND (julianday(date) - julianday(prev_date)) > 3
+      AND (julianday(date) - julianday(prev_date)) > ?
       AND COALESCE(is_gap_baseline, 0) = 0
     """
-    rows = cur.execute(query).fetchall()
+    rows = cur.execute(query, (MAX_DIFF_GAP_DAYS,)).fetchall()
     print(f"Found {len(rows)} rows with > {MAX_DIFF_GAP_DAYS} day gap not marked as gap baseline.")
 
     affected_dates = set()

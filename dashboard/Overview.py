@@ -46,13 +46,14 @@ if days_old > 1:
 
 with st.sidebar:
     st.header("Board Controls")
-    lookback_days = st.slider("Lookback window (days)", 7, 21, 7)
+    lookback_days = 7
+    st.caption("Momentum uses the latest seven days.")
     include_starred_in_movers = st.checkbox("Starred always in Movers", value=True)
     starred_only = st.checkbox("Starred only", value=False)
     score_min, score_max = st.slider("Momentum score range", 0, 100, (0, 100))
     state_filter = st.multiselect(
         "Momentum state",
-        ["Accelerating", "Steady", "Slowing", "Freezing", "Volatile", "Stable"],
+        ["Accelerating", "Steady", "Slowing", "Freezing", "Volatile", "Stable", "Collecting"],
         default=[],
     )
     sort_by = st.selectbox("Sort", ["Momentum score", "Net change", "Open now", "Median lifespan"], index=0)
@@ -60,7 +61,7 @@ with st.sidebar:
 
 board = da.get_momentum_board(lookback_days=lookback_days)
 if board.empty:
-    st.error("No board data found yet. Run the scraper, or run `scripts/backfill_analytics.py` to populate signals from existing snapshots.")
+    st.error("No board data found yet. Run a scan from the desktop app or use `python -m src.main --jobs`.")
     st.stop()
 
 pulse = da.get_global_pulse(board)
@@ -71,7 +72,7 @@ if starred_only and "is_starred" in df.columns:
     df = df[df["is_starred"] == True]
 if search:
     q = search.strip().lower()
-    df = df[df["name"].str.lower().str.contains(q, na=False)]
+    df = df[df["name"].str.lower().str.contains(q, na=False, regex=False)]
 df = df[(df["momentum_score"] >= score_min) & (df["momentum_score"] <= score_max)]
 if state_filter and "momentum_state" in df.columns:
     df = df[df["momentum_state"].isin(state_filter)]

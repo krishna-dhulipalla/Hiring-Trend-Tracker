@@ -6,16 +6,14 @@ def fetch_jobs(company_slug):
     """
     Fetches jobs from the Greenhouse Boards API for a given company.
     """
-    url = f"https://boards-api.greenhouse.io/v1/boards/{company_slug}/jobs?content=true"
-    try:
-        response = requests.get(url)
-        response.raise_for_status()
-        data = response.json()
-        raw_jobs = data.get('jobs', [])
-        return raw_jobs
-    except requests.RequestException as e:
-        print(f"Error fetching Greenhouse jobs for {company_slug}: {e}")
-        return []
+    url = f"https://boards-api.greenhouse.io/v1/boards/{company_slug}/jobs?content=false"
+    response = requests.get(url, timeout=(6, 25))
+    response.raise_for_status()
+    jobs = response.json()["jobs"]
+    if not isinstance(jobs, list):
+        raise ValueError("Invalid job board response")
+    return jobs
+
 
 def normalize_job(job):
     """
@@ -27,11 +25,11 @@ def normalize_job(job):
     
     all_loc_strings = []
     
-    primary_loc = job.get("location", {}).get("name")
+    primary_loc = (job.get("location") or {}).get("name")
     if primary_loc:
         all_loc_strings.append(primary_loc)
         
-    offices = job.get("offices", [])
+    offices = job.get("offices") or []
     for office in offices:
         name = office.get("name")
         if name and name not in all_loc_strings:
@@ -56,7 +54,7 @@ def normalize_job(job):
         "locations": parsed_locations,
         "location_display": primary_loc,
         "posted_at": posted_at,
-        "first_seen_at": datetime.datetime.utcnow().isoformat() + "Z", # Current crawl time
-        "last_seen_at": datetime.datetime.utcnow().isoformat() + "Z",
+        "first_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), # Current crawl time
+        "last_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "status": "open"
     }

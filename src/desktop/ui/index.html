@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>Hiring Trend Tracker</title>
+  <style>{{app.css}}</style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#78e5b1"/>
+        <path d="M8 23v-6m5 6V9m5 14V13m5 10V6" stroke="#10382e" stroke-width="3" stroke-linecap="round"/>
+      </svg>Hiring Tracker
+    </div>
+    <nav id="nav" aria-label="Main navigation"></nav>
+    <footer id="foot"></footer>
+  </aside>
+  <main>
+    <header>
+      <div><h1 id="title">Overview</h1><div class="muted" id="caption"></div></div>
+      <div class="row">
+        <button data-action="add" id="add">Add company</button>
+        <div class="split">
+          <button class="primary" id="run" data-action="run" data-value="jobs">Run scan</button>
+          <button class="primary" data-action="menu" aria-label="Choose a script" aria-expanded="false" id="more">⌄</button>
+          <div id="menu" hidden></div>
+        </div>
+      </div>
+    </header>
+    <div id="live" aria-live="polite"></div>
+    <section id="content" aria-label="Workspace"><p class="muted">Opening your workspace…</p></section>
+  </main>
+  <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+  <div role="status" id="toast" hidden></div>
+  <script>{{app.js}}</script>
+</body>
+</html>

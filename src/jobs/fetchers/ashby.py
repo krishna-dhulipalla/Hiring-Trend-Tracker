@@ -7,15 +7,13 @@ def fetch_jobs(company_slug):
     Fetches jobs from Ashby using the public API endpoint.
     """
     url = f"https://api.ashbyhq.com/posting-api/job-board/{company_slug}"
-    try:
-        response = requests.get(url)
-        response.raise_for_status()
-        data = response.json()
-        raw_jobs = data.get('jobs', [])
-        return raw_jobs
-    except requests.RequestException as e:
-        print(f"Error fetching Ashby jobs for {company_slug}: {e}")
-        return []
+    response = requests.get(url, timeout=(6, 25))
+    response.raise_for_status()
+    jobs = response.json()["jobs"]
+    if not isinstance(jobs, list):
+        raise ValueError("Invalid job board response")
+    return jobs
+
 
 def normalize_job(job):
     """
@@ -28,7 +26,7 @@ def normalize_job(job):
     # We normalized earlier to just 'location' string in old code. 
     # Let's check typical response. Often has 'location' key directly.
     loc_str = job.get("location")
-    secondary = job.get("secondaryLocations", [])
+    secondary = job.get("secondaryLocations") or []
     
     all_locs = []
     if loc_str:
@@ -44,7 +42,14 @@ def normalize_job(job):
     # If no locations, at least store the raw string if we failed to parse anything useful?
     # No, existing logic just passes empty list if empty.
     
-    location_obj = parsed_locations[0] if parsed_locations else parse_location(None)
+    if job.get("isRemote"):
+        parsed_locations.append(parse_location("Remote"))
+    country = ((job.get("address") or {}).get("postalAddress") or {}).get("addressCountry")
+    if country:
+        place = parse_location(country)
+        if country.upper() not in {"US", "USA", "UNITED STATES"}:
+            place.update(is_us=False, has_non_us_marker=True, country_code=country)
+        parsed_locations.append(place)
     # But we want to return the LIST of parsed locations.
     # The previous code returned "locations": [location_obj]
     # We will return "locations": parsed_locations
@@ -64,7 +69,7 @@ def normalize_job(job):
         "locations": parsed_locations,
         "location_display": loc_str,
         "posted_at": posted_at,
-        "first_seen_at": datetime.datetime.utcnow().isoformat() + "Z",
-        "last_seen_at": datetime.datetime.utcnow().isoformat() + "Z",
+        "first_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "last_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "status": "open"
     }
