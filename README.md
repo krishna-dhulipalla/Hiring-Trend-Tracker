@@ -33,7 +33,17 @@ The first scan is an inventory. New and closed counts need another scan on a dif
 
 **Add company** accepts public careers URLs such as `https://jobs.ashbyhq.com/acme`, `https://jobs.lever.co/acme`, `https://job-boards.greenhouse.io/acme`, `https://careers.smartrecruiters.com/Acme` and `https://acme.wd5.myworkdayjobs.com/en-US/External`. These are examples. Use the company's actual board identifier, preserving case. For the first four providers you can also choose the platform and enter the ID. A URL checks the format locally. The first scan checks availability.
 
-The company slug identifies a history across all providers. Workday uses the tenant as the slug and currently supports one site per tenant. Pausing preserves its records. The Google, Apple, Amazon and Uber adapters are bundled custom integrations. They may need updates as those websites change. The old Meta adapter relied on a copied browser session and is retired.
+The company slug identifies a history across all providers. Workday uses the tenant as the slug and currently supports one site per tenant. Pausing preserves its records. The Google, Apple, Amazon, Uber, Netflix and 10x Genomics adapters are bundled custom integrations. They may need updates as those websites change. The old Meta adapter relied on a copied browser session and is retired.
+
+### Upgrading from 2.0
+
+Use **Storage → Back up now** and wait for active scans to finish. Close the app and install the update over the existing copy. The first launch refreshes built-in sources and adds 40 employers with active boards, including OpenAI, LangChain, Datadog, Waymo and Airbyte. Review newly enabled employers in **Companies** before your next scheduled scan. You can pause any you don't want to follow. Existing company names, tickers, pauses, stars, local history and schedules are preserved. A replacement board starts a new comparison baseline on its first complete scan.
+
+### Recover a partial scan
+
+Open **Run history → Details** and select **Retry failed boards** to scan only the failed companies that are still active. Use **Retry** for one company. For scans from 2.0 this works with job-only runs when the company name still matches exactly one entry. Run a full scan to include newly added boards.
+
+A board with no listings is flagged for review. A board with listings but no roles matching your filters is a different result. Workday may ask for browser verification or limit requests. Use **Careers page** to check openings directly when this happens. The app keeps the last successful observation and never counts a failed request as a closure.
 
 ### Scripts and scheduling
 

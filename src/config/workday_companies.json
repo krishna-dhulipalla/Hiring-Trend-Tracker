@@ -67,9 +67,16 @@
   },
   {
     "company_slug": "walmart",
-    "host": "walmart.wd5.myworkdayjobs.com",
+    "host": "walmart.wd504.myworkdayjobs.com",
     "tenant": "walmart",
-    "site_slug": "WalmartExternal"
+    "site_slug": "WalmartExternal",
+    "appliedFacets": {
+      "jobFamilyGroup": [
+        "e83ebdbd2a0a01e7e1477a8948e904c6",
+        "e83ebdbd2a0a01af0185848948e94dc6",
+        "e83ebdbd2a0a01ea72c2808948e924c6"
+      ]
+    }
   },
   {
     "company_slug": "autodesk",
@@ -78,10 +85,10 @@
     "site_slug": "Ext"
   },
   {
-    "company_slug": "netflix",
-    "host": "netflix.wd1.myworkdayjobs.com",
-    "tenant": "netflix",
-    "site_slug": "Netflix"
+    "company_slug": "visa",
+    "host": "visa.wd5.myworkdayjobs.com",
+    "tenant": "visa",
+    "site_slug": "Visa"
   },
   {
     "company_slug": "snapchat",

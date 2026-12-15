@@ -71,6 +71,11 @@ def board(days=7):
         """,
             (start, end),
         )
+    sources = {
+        c["slug"]: companies.careers_url(c) for c in companies.companies(include_paused=True)
+    }
+    for item in data:
+        item["careers_url"] = sources.get(item["slug"])
     return {"companies": data, "history": history, "end": end, "start": start}
 
 
@@ -131,14 +136,9 @@ def roles(slug="", change="open", day=None):
 
 
 def activity(run_id=None):
+    if run_id:
+        return runner.scan_log(run_id)
     with database() as conn:
-        if run_id:
-            return rows(
-                conn,
-                """SELECT message, error, created FROM run_log WHERE run_id=?
-                                ORDER BY error DESC, id""",
-                (run_id,),
-            )
         result = rows(conn, "SELECT * FROM runs ORDER BY id DESC LIMIT 100")
     if result and result[0]["status"] == "running":
         try:
@@ -150,8 +150,20 @@ def activity(run_id=None):
     return result
 
 
-def launch(task, slug=""):
-    if task not in schedule.TASKS or (slug and slug not in {c["slug"] for c in companies.companies()}):
+def launch(task, slug="", retry_run=None):
+    if retry_run is not None:
+        if (
+            task != "jobs"
+            or slug
+            or type(retry_run) is not int
+            or not runner.failed_boards(retry_run).intersection(
+                c["slug"] for c in companies.companies()
+            )
+        ):
+            raise ValueError("No active failed boards to retry.")
+    if task not in schedule.TASKS or (
+        slug and slug not in {c["slug"] for c in companies.companies()}
+    ):
         raise ValueError("Select a valid task and an active company.")
     with runner.exclusive():
         runner.interrupt_stale()
@@ -160,6 +172,8 @@ def launch(task, slug=""):
     args = schedule.command("--run", task, "--home", str(home()))
     if slug:
         args.extend(["--company", slug])
+    if retry_run is not None:
+        args.extend(["--retry-run", str(retry_run)])
     worker = subprocess.Popen(
         args, cwd=schedule.ROOT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
     )
@@ -271,6 +285,19 @@ class API:
             return {"error": str(exc)}
 
 
+def start_webview(webview, callback=None):
+    if os.name == "nt":
+        from ctypes import windll
+
+        windll.shell32.SetCurrentProcessExplicitAppUserModelID("HiringTrendTracker.Desktop")
+    webview.start(
+        callback,
+        gui="edgechromium" if os.name == "nt" else None,
+        icon=str(UI / "tracker.ico") if os.name == "nt" else None,
+        private_mode=True,
+    )
+
+
 def start():
     import webview
 
@@ -286,4 +313,4 @@ def start():
         min_size=(970, 680),
         background_color="#f5f6f8",
     )
-    webview.start(gui="edgechromium" if os.name == "nt" else None, private_mode=True)
+    start_webview(webview)

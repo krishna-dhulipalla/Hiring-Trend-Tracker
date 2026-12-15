@@ -1,4 +1,44 @@
 [
+  {"slug": "openai", "name": "OpenAI", "ats": "ashby", "ticker": null},
+  {"slug": "langchain", "name": "LangChain", "ats": "ashby", "ticker": null},
+  {"slug": "cohere", "name": "Cohere", "ats": "ashby", "ticker": null},
+  {"slug": "baseten", "name": "Baseten", "ats": "ashby", "ticker": null},
+  {"slug": "modal", "name": "Modal", "ats": "ashby", "ticker": null},
+  {"slug": "linear", "name": "Linear", "ats": "ashby", "ticker": null},
+  {"slug": "elevenlabs", "name": "ElevenLabs", "ats": "ashby", "ticker": null},
+  {"slug": "replit", "name": "Replit", "ats": "ashby", "ticker": null},
+  {"slug": "harvey", "name": "Harvey", "ats": "ashby", "ticker": null},
+  {"slug": "sierra", "name": "Sierra", "ats": "ashby", "ticker": null},
+  {"slug": "pinecone", "name": "Pinecone", "ats": "ashby", "ticker": null},
+  {"slug": "clickhouse", "name": "ClickHouse", "ats": "ashby", "ticker": null},
+  {"slug": "temporal", "name": "Temporal", "ats": "ashby", "ticker": null},
+  {"slug": "crusoe", "name": "Crusoe", "ats": "ashby", "ticker": null},
+  {"slug": "airbyte", "name": "Airbyte", "ats": "ashby", "ticker": null},
+  {"slug": "deepgram", "name": "Deepgram", "ats": "ashby", "ticker": null},
+  {"slug": "reflectionai", "name": "Reflection AI", "ats": "ashby", "ticker": null},
+  {"slug": "motherduck", "name": "MotherDuck", "ats": "ashby", "ticker": null},
+  {"slug": "togetherai", "name": "Together AI", "ats": "greenhouse", "ticker": null},
+  {"slug": "figma", "name": "Figma", "ats": "greenhouse", "ticker": "FIG"},
+  {"slug": "cloudflare", "name": "Cloudflare", "ats": "greenhouse", "ticker": "NET"},
+  {"slug": "elastic", "name": "Elastic", "ats": "greenhouse", "ticker": "ESTC"},
+  {"slug": "twilio", "name": "Twilio", "ats": "greenhouse", "ticker": "TWLO"},
+  {"slug": "mongodb", "name": "MongoDB", "ats": "greenhouse", "ticker": "MDB"},
+  {"slug": "datadog", "name": "Datadog", "ats": "greenhouse", "ticker": "DDOG"},
+  {"slug": "rubrik", "name": "Rubrik", "ats": "greenhouse", "ticker": "RBRK"},
+  {"slug": "reddit", "name": "Reddit", "ats": "greenhouse", "ticker": "RDDT"},
+  {"slug": "gitlab", "name": "GitLab", "ats": "greenhouse", "ticker": "GTLB"},
+  {"slug": "dropbox", "name": "Dropbox", "ats": "greenhouse", "ticker": "DBX"},
+  {"slug": "lyft", "name": "Lyft", "ats": "greenhouse", "ticker": "LYFT"},
+  {"slug": "instacart", "name": "Instacart", "ats": "greenhouse", "ticker": "CART"},
+  {"slug": "duolingo", "name": "Duolingo", "ats": "greenhouse", "ticker": "DUOL"},
+  {"slug": "grafanalabs", "name": "Grafana Labs", "ats": "greenhouse", "ticker": null},
+  {"slug": "nebius", "name": "Nebius", "ats": "greenhouse", "ticker": "NBIS"},
+  {"slug": "waymo", "name": "Waymo", "ats": "greenhouse", "ticker": null},
+  {"slug": "arcinstitute", "name": "Arc Institute", "ats": "greenhouse", "ticker": null},
+  {"slug": "twistbioscience", "name": "Twist Bioscience", "ats": "greenhouse", "ticker": "TWST"},
+  {"slug": "cockroachlabs", "name": "Cockroach Labs", "ats": "greenhouse", "ticker": null},
+  {"slug": "asana", "name": "Asana", "ats": "greenhouse", "ticker": "ASAN"},
+  {"slug": "fastly", "name": "Fastly", "ats": "greenhouse", "ticker": "FSLY"},
   { "slug": "spotify", "name": "Spotify", "ats": "lever", "ticker": "SPOT" },
   { "slug": "palantir", "name": "Palantir", "ats": "lever", "ticker": "PLTR" },
   { "slug": "zoox", "name": "Zoox", "ats": "lever", "ticker": "AMZN" },
@@ -16,10 +56,10 @@
   },
   { "slug": "lendbuzz", "name": "Lendbuzz", "ats": "lever", "ticker": null },
   { "slug": "hive", "name": "Hive", "ats": "lever", "ticker": null },
-  { "slug": "wisdomai", "name": "WisdomAI", "ats": "lever", "ticker": null },
-  { "slug": "mistral", "name": "Mistral", "ats": "lever", "ticker": null },
-  { "slug": "voleon", "name": "Voleon", "ats": "lever", "ticker": null },
-  { "slug": "plaid", "name": "Plaid", "ats": "lever", "ticker": null },
+  {"slug": "wisdomai", "name": "WisdomAI", "ats": "ashby", "ticker": null, "config": {"board_id": "wisdom-ai"}},
+  {"slug": "mistral", "name": "Mistral", "ats": "ashby", "ticker": null, "config": {"board_id": "mistral.ai"}},
+  {"slug": "voleon", "name": "Voleon", "ats": "ashby", "ticker": null},
+  {"slug": "plaid", "name": "Plaid", "ats": "ashby", "ticker": null},
   {
     "slug": "anthropic",
     "name": "Anthropic",
@@ -44,18 +84,8 @@
     "ats": "greenhouse",
     "ticker": "RXRX"
   },
-  {
-    "slug": "benchling",
-    "name": "Benchling",
-    "ats": "greenhouse",
-    "ticker": null
-  },
-  {
-    "slug": "10xgenomics",
-    "name": "10x Genomics",
-    "ats": "greenhouse",
-    "ticker": "TXG"
-  },
+  {"slug": "benchling", "name": "Benchling", "ats": "ashby", "ticker": null},
+  {"slug": "10xgenomics", "name": "10x Genomics", "ats": "kula", "ticker": "TXG"},
   {
     "slug": "databricks",
     "name": "Databricks",
@@ -88,12 +118,7 @@
     "ats": "greenhouse",
     "ticker": "IOT"
   },
-  {
-    "slug": "klaviyocampus",
-    "name": "Klaviyo",
-    "ats": "greenhouse",
-    "ticker": "KVYO"
-  },
+  {"slug": "klaviyocampus", "name": "Klaviyo", "ats": "greenhouse", "ticker": "KVYO", "config": {"board_id": "klaviyo"}},
   { "slug": "affirm", "name": "Affirm", "ats": "greenhouse", "ticker": "AFRM" },
   { "slug": "airbnb", "name": "Airbnb", "ats": "greenhouse", "ticker": "ABNB" },
   { "slug": "stripe", "name": "Stripe", "ats": "greenhouse", "ticker": null },
@@ -104,12 +129,7 @@
     "ticker": "PINS"
   },
   { "slug": "roblox", "name": "Roblox", "ats": "greenhouse", "ticker": "RBLX" },
-  {
-    "slug": "appliedintuition",
-    "name": "Applied Intuition",
-    "ats": "greenhouse",
-    "ticker": null
-  },
+  {"slug": "appliedintuition", "name": "Applied Intuition", "ats": "ashby", "ticker": null, "config": {"board_id": "applied"}},
   { "slug": "okta", "name": "Okta", "ats": "greenhouse", "ticker": "OKTA" },
   {
     "slug": "uberfreight",
@@ -160,7 +180,7 @@
     "ats": "workday",
     "ticker": "ADSK"
   },
-  { "slug": "netflix", "name": "Netflix", "ats": "workday", "ticker": "NFLX" },
+  {"slug": "netflix", "name": "Netflix", "ats": "netflix", "ticker": "NFLX"},
   {
     "slug": "snapchat",
     "name": "Snapchat",
@@ -197,12 +217,12 @@
   },
   { "slug": "cognition", "name": "Cognition", "ats": "ashby", "ticker": null },
   { "slug": "cobot", "name": "Cobot", "ats": "ashby", "ticker": null },
-  { "slug": "scribd", "name": "Scribd", "ats": "ashby", "ticker": null },
+  {"slug": "scribd", "name": "Scribd", "ats": "ashby", "ticker": null, "config": {"board_id": "ScribdInc"}},
   { "slug": "unlearn", "name": "Unlearn", "ats": "ashby", "ticker": null },
   { "slug": "roboflow", "name": "Roboflow", "ats": "ashby", "ticker": null },
   { "slug": "abridge", "name": "Abridge", "ats": "ashby", "ticker": null },
   { "slug": "decagon", "name": "Decagon", "ats": "ashby", "ticker": null },
-  { "slug": "spearbit", "name": "Spearbit", "ats": "ashby", "ticker": null },
+  {"slug": "spearbit", "name": "Spearbit", "ats": "ashby", "ticker": null, "config": {"board_id": "cantina"}},
   {
     "slug": "experian",
     "name": "Experian",
@@ -215,7 +235,7 @@
     "ats": "smartrecruiters",
     "ticker": null
   },
-  { "slug": "visa", "name": "Visa", "ats": "smartrecruiters", "ticker": "V" },
+  {"slug": "visa", "name": "Visa", "ats": "workday", "ticker": "V"},
   {
     "slug": "google",
     "name": "Google",
@@ -239,21 +259,7 @@
       }
     }
   },
-  {
-    "slug": "uber",
-    "name": "Uber",
-    "ats": "uber",
-    "ticker": "UBER",
-    "config": {
-      "payload": {
-        "page": 1,
-        "size": 50,
-        "filters": {
-          "department": ["Engineering"]
-        }
-      }
-    }
-  },
+  {"slug": "uber", "name": "Uber", "ats": "uber", "ticker": "UBER"},
   {
     "slug": "apple",
     "name": "Apple",

@@ -713,7 +713,11 @@ progress {
   max-height: 52vh;
   overflow-y: auto;
 }
-.log div {
+.log .resultLine {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
   padding: 9px 0;
   border-bottom: 1px solid #eef0f2;
   font-size: 13px;

@@ -81,7 +81,7 @@ def test_workday_added_without_editing_json(monkeypatch):
         ],
     }
     post = Mock(return_value=Mock(json=lambda: page))
-    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(requests.Session, "post", post)
     new = next(c for c in companies.companies() if c["slug"] == "newco")
     total, matches = jobs.fetch_company(new)
     assert total == len(matches) == 1
@@ -94,7 +94,7 @@ def test_workday_added_without_editing_json(monkeypatch):
 def test_failed_second_page_never_becomes_a_snapshot(monkeypatch):
     page = {"total": 23, "jobPostings": [{"externalPath": "/job/1"}]}
     monkeypatch.setattr(
-        requests, "post", Mock(side_effect=[Mock(json=lambda: page), requests.Timeout()])
+        requests.Session, "post", Mock(side_effect=[Mock(json=lambda: page), requests.Timeout()])
     )
     with pytest.raises(requests.Timeout):
         workday.fetch_jobs("nvidia")

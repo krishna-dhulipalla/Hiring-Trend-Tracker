@@ -239,6 +239,7 @@ def _schema(conn):
         id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
         created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, message TEXT NOT NULL, error INTEGER NOT NULL
     )""")
+    _ensure_column("run_log", "company_slug", "company_slug TEXT")
     c.execute("CREATE INDEX IF NOT EXISTS idx_run_log_run ON run_log(run_id)")
     c.execute("""CREATE TABLE IF NOT EXISTS schedule (
         id INTEGER PRIMARY KEY CHECK(id = 1), task TEXT NOT NULL, expression TEXT NOT NULL,
