@@ -67,7 +67,7 @@ def stage():
         shutil.copy2(ROOT / path, APP / path)
     # Never package a checkout wholesale. Exclude credentials, databases, generated files and logs.
     for path in (ROOT / "src").rglob("*"):
-        if path.suffix not in (".py", ".json", ".html", ".css", ".js"):
+        if path.suffix not in (".py", ".json", ".html", ".css", ".js", ".ico"):
             continue
         target = APP / path.relative_to(ROOT)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -80,6 +80,7 @@ def stage():
         "packages/webview/lib/runtimes/win-x64/native/WebView2Loader.dll",
         "packages/_cffi_backend.cp313-win_amd64.pyd",
         "src/desktop/ui/index.html",
+        "src/desktop/ui/tracker.ico",
     ):
         if not (APP / required).is_file():
             raise SystemExit(f"Missing {required}")

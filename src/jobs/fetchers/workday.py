@@ -3,8 +3,46 @@ import time
 import json
 import os
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import List, Dict, Any
 from src.utils import parse_location, parse_posted_at
+
+
+def _retry_delay(value, attempt):
+    if value:
+        try:
+            if value.strip().isdigit():
+                return max(1, int(value))
+            when = parsedate_to_datetime(value)
+            return max(1, when.timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return 2 ** (attempt + 1)
+
+
+def _page(session, url, payload):
+    """Only retry temporary limits, and always repeat the exact offset."""
+    for attempt in range(3):
+        response = session.post(url, json=payload, timeout=(6, 25))
+        if response.status_code in (403, 429) and (
+            response.headers.get("cf-mitigated") == "challenge"
+            or "text/html" in response.headers.get("Content-Type", "").lower()
+        ):
+            raise ValueError(
+                f"Workday requires browser access (HTTP {response.status_code}). "
+                "Open the careers page to check openings. Previous results kept."
+            )
+        if response.status_code not in (429, 503):
+            response.raise_for_status()
+            return response.json()
+        delay = _retry_delay(response.headers.get("Retry-After"), attempt)
+        if attempt == 2 or delay > 30:
+            reason = "rate limited" if response.status_code == 429 else "unavailable"
+            raise ValueError(
+                f"Workday is {reason} (HTTP {response.status_code}). "
+                f"Retry later, after at least {delay:.0f} seconds. Previous results kept."
+            )
+        time.sleep(delay)
 
 
 class WorkdayAgent:
@@ -127,14 +165,11 @@ class WorkdayAgent:
         }
 
     def fetch_company_jobs(self, company: Dict[str, str], limit: int = 20) -> List[Dict]:
-        """
-        Robust Workday pagination:
-        - Stop when page is empty (good tenants).
-        - Stop when we've collected the first-page 'total'.
-        - Stop when the same page repeats (tenants that ignore/loop offset).
-        - De-duplicate by a stable id (jobPostingId or externalPath).
-        """
+        with requests.Session() as session:
+            session.headers.update(self.headers)
+            return self._fetch(session, company, limit)
 
+    def _fetch(self, session, company, limit):
         host = company["host"]
         tenant = company["tenant"]
         site_slug = company["site_slug"]
@@ -164,9 +199,7 @@ class WorkdayAgent:
                 "appliedFacets": applied_facets,
             }
 
-            resp = requests.post(url, json=payload, headers=self.headers, timeout=(6, 25))
-            resp.raise_for_status()
-            data = resp.json()
+            data = _page(session, url, payload)
 
             # Read total ONCE (page 1). Use only as a cap, not for page math.
             if first_page_total is None:
@@ -174,7 +207,7 @@ class WorkdayAgent:
 
             page = data["jobPostings"]
             if not page:
-                if first_page_total and offset < first_page_total:
+                if first_page_total and len(seen_ids) < first_page_total:
                     raise ValueError("Workday ended before the advertised total")
                 break
 
@@ -224,7 +257,7 @@ class WorkdayAgent:
             offset += len(page)
 
             # Gentle backoff to avoid hammering WAF/CDN on large boards
-            time.sleep(0.1)
+            time.sleep(0.85)
         else:
             raise ValueError("Workday page limit reached")
 

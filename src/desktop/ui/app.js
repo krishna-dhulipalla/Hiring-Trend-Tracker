@@ -401,7 +401,8 @@ async function detail(slug) {
     c.name,
     `<div class="spread"><div class="row">${avatar(c)}<div><b>${esc(platforms[c.ats] || 'Custom')} · ${esc(c.slug)}</b>
     <small>Last scan · ${esc(c.day || 'Never')}</small></div></div>
-    ${c.enabled ? btn('single', icon('play') + ' Scan company', slug, 'primary') : pill('Paused')}</div>
+    <div class="row">${c.careers_url ? btn('link', 'Careers page ' + icon('upRight'), c.careers_url, 'link') : ''}
+    ${c.enabled ? btn('single', icon('play') + ' Scan company', slug, 'primary') : pill('Paused')}</div></div>
     <div class="panel metrics">
       ${metric('Open', number(c.openings), 'case')}
       ${metric('New · ' + days + 'd', number(c.added), 'upRight', 'green')}
@@ -513,10 +514,31 @@ function runHistory() {
 async function showLog(id) {
   const r = runs.find((r) => r.id === id);
   const log = await api('activity', { run_id: id });
+  const failures = new Set(
+    log.filter((l) => l.error && l.slug && bySlug[l.slug]?.enabled).map((l) => l.slug),
+  );
+  const retry =
+    failures.size && r.status !== 'running'
+      ? btn('retry', 'Retry failed boards (' + failures.size + ')', id, 'primary')
+      : '';
+  const entries = log
+    .map((l) => {
+      const c = l.error && l.slug && bySlug[l.slug];
+      const actions = c
+        ? [
+            c.careers_url ? btn('link', 'Careers page ' + icon('upRight'), c.careers_url, 'link') : '',
+            c.enabled ? btn('single', 'Retry', c.slug, 'link') : '',
+          ].join('')
+        : '';
+      return `<div class="resultLine"><time>${esc(l.created.slice(11))} UTC</time>
+      <span class="${l.error ? 'red' : ''}">${esc(l.message)}</span>
+      <span class="row">${actions}</span></div>`;
+    })
+    .join('');
   modal(
     taskNames[r.task] + ' · ' + r.status,
-    `<p>${esc(r.message)}</p>
-    <div class="log">${log.map((l) => `<div class="${l.error ? 'red' : ''}"><time>${esc(l.created.slice(11))} UTC</time>${esc(l.message)}</div>`).join('')}</div>`,
+    `<div class="spread"><p>${esc(r.message)}</p>${retry}</div>
+    <div class="log">${entries}</div>`,
     true,
   );
 }
@@ -601,13 +623,13 @@ async function poll() {
   }
 }
 
-async function launch(task, slug = '') {
+async function launch(task, slug = '', retry_run = null) {
   $('modal').close();
   if (starting || runs[0]?.status === 'running') return notify('A run is already in progress.');
   starting = true;
   live();
   try {
-    await api('launch', { task, slug });
+    await api('launch', { task, slug, retry_run });
     await poll();
     notify('Check Run history for results.');
   } finally {
@@ -648,6 +670,8 @@ async function click(action, v) {
       return api('link', { url: v });
     case 'folder':
       return api('folder', { folder: v });
+    case 'retry':
+      return launch('jobs', '', Number(v));
     case 'single':
       return launch('jobs', v);
     case 'run':

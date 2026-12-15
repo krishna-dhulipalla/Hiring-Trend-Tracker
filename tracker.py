@@ -13,6 +13,7 @@ def main():
     parser.add_argument("--run")
     parser.add_argument("--company")
     parser.add_argument("--home")
+    parser.add_argument("--retry-run", type=int)
     parser.add_argument("--disable-schedule", action="store_true")
     args = parser.parse_args()
     if args.home:
@@ -31,7 +32,9 @@ def main():
             if db_path().exists():
                 return runner.run(None, origin="schedule")
         elif args.run:
-            return runner.run(args.run, origin="desktop", slug=args.company)
+            return runner.run(
+                args.run, origin="desktop", slug=args.company, retry_run=args.retry_run
+            )
         else:
             from src.desktop.service import start
 

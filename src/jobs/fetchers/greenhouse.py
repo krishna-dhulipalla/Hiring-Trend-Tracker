@@ -6,7 +6,9 @@ def fetch_jobs(company_slug):
     """
     Fetches jobs from the Greenhouse Boards API for a given company.
     """
-    url = f"https://boards-api.greenhouse.io/v1/boards/{company_slug}/jobs?content=false"
+    # Cloudflare lists only "Hybrid" without the per-office location fields.
+    details = "true" if company_slug.lower() == "cloudflare" else "false"
+    url = f"https://boards-api.greenhouse.io/v1/boards/{company_slug}/jobs?content={details}"
     response = requests.get(url, timeout=(6, 25))
     response.raise_for_status()
     jobs = response.json()["jobs"]
@@ -31,10 +33,12 @@ def normalize_job(job):
         
     offices = job.get("offices") or []
     for office in offices:
-        name = office.get("name")
+        name = office.get("location") or office.get("name")
         if name and name not in all_loc_strings:
             all_loc_strings.append(name)
             
+    if primary_loc in {"Hybrid", "On-site"} and len(all_loc_strings) > 1:
+        primary_loc = " · ".join(all_loc_strings[1:])
     parsed_locations = [parse_location(l) for l in all_loc_strings]
     # location_obj = parse_location(loc_str) # Deleted variable usage
     

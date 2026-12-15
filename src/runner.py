@@ -56,7 +56,35 @@ def settings():
     return bool(os.getenv("GNEWS_API_KEY") or os.getenv("FINNHUB_API_KEY"))
 
 
-def run(task, origin="cli", slug=None, days=7):
+def scan_log(run_id):
+    """Resolve old job-only logs by exact, unique name. New runs store stable IDs."""
+    with database() as db:
+        run = db.execute("SELECT task FROM runs WHERE id=?", (run_id,)).fetchone()
+        if not run:
+            return []
+        entries = db.execute(
+            """SELECT message, error, created, company_slug FROM run_log
+               WHERE run_id=? ORDER BY error DESC, id""",
+            (run_id,),
+        ).fetchall()
+    names = {}
+    if run[0] == "jobs":
+        for company in companies(include_paused=True):
+            name = company["name"]
+            names[name] = None if name in names else company["slug"]
+    result = []
+    for message, error, created, slug in entries:
+        if not slug and error and " · " in message:
+            slug = names.get(message.split(" · ", 1)[0])
+        result.append(dict(message=message, error=error, created=created, slug=slug))
+    return result
+
+
+def failed_boards(run_id):
+    return {row["slug"] for row in scan_log(run_id) if row["error"] and row["slug"]}
+
+
+def run(task, origin="cli", slug=None, days=7, retry_run=None):
     with exclusive():
         if origin == "schedule":
             task = take_due()
@@ -72,6 +100,11 @@ def run(task, origin="cli", slug=None, days=7):
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
         logger, _ = setup_logging(stamp)
         selected = [c for c in companies() if not slug or c["slug"] == slug]
+        if retry_run is not None:
+            if task != "jobs" or slug or origin == "schedule":
+                raise ValueError("Only manual job scans can retry failed boards.")
+            failed = failed_boards(retry_run)
+            selected = [c for c in selected if c["slug"] in failed]
         scan = task in ("jobs", "all")
         articles = task in ("all", "news") and configured
         total = len(selected) * (int(scan) + int(articles))
@@ -84,7 +117,7 @@ def run(task, origin="cli", slug=None, days=7):
                 (task, origin, total),
             ).lastrowid
 
-        def progress(message, done=False, error=False):
+        def progress(message, done=False, error=False, company_slug=None):
             with database() as db:
                 if db.execute("SELECT cancel FROM runs WHERE id=?", (run_id,)).fetchone()[0]:
                     raise Cancelled
@@ -94,8 +127,8 @@ def run(task, origin="cli", slug=None, days=7):
                 )
                 if done or error:
                     db.execute(
-                        "INSERT INTO run_log(run_id,message,error) VALUES (?,?,?)",
-                        (run_id, message, error),
+                        "INSERT INTO run_log(run_id,message,error,company_slug) VALUES (?,?,?,?)",
+                        (run_id, message, error, company_slug),
                     )
 
         summary = []
@@ -104,7 +137,9 @@ def run(task, origin="cli", slug=None, days=7):
             if (scan or articles) and not selected:
                 raise ValueError("No active companies selected.")
             if task == "news" and not configured:
-                raise ValueError("Set GNEWS_API_KEY or FINNHUB_API_KEY in the data folder's .env first.")
+                raise ValueError(
+                    "Set GNEWS_API_KEY or FINNHUB_API_KEY in the data folder's .env first."
+                )
             if scan:
                 from src.pipelines import jobs
 

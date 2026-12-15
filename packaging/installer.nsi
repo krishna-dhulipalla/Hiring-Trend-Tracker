@@ -4,16 +4,18 @@ RequestExecutionLevel user
 !include "x64.nsh"
 !define PRODUCT "Hiring Trend Tracker"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HiringTrendTracker"
+!define MUI_ICON "..\src\desktop\ui\tracker.ico"
+!define MUI_UNICON "..\src\desktop\ui\tracker.ico"
 Name "${PRODUCT}"
 OutFile "..\dist\HiringTrendTracker-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\HiringTrendTracker"
 SetCompressor /SOLID lzma
 ManifestDPIAware true
-VIProductVersion "2.0.0.0"
+VIProductVersion "2.1.0.0"
 VIAddVersionKey "ProductName" "${PRODUCT}"
-VIAddVersionKey "ProductVersion" "2.0.0"
+VIAddVersionKey "ProductVersion" "2.1.0"
 VIAddVersionKey "OriginalFilename" "HiringTrendTracker-Setup-x64.exe"
-VIAddVersionKey "FileVersion" "2.0.0"
+VIAddVersionKey "FileVersion" "2.1.0"
 VIAddVersionKey "FileDescription" "Hiring Trend Tracker per-user installer"
 VIAddVersionKey "LegalCopyright" "MIT License"
 
@@ -39,12 +41,12 @@ Section "Application"
   SetShellVarContext current
   SetOutPath "$INSTDIR\app"
   File /r "..\build\windows\*"
-  CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\app\pythonw.exe" '"$INSTDIR\app\tracker.py"' "$INSTDIR\app\pythonw.exe"
-  CreateShortcut "$DESKTOP\${PRODUCT}.lnk" "$INSTDIR\app\pythonw.exe" '"$INSTDIR\app\tracker.py"' "$INSTDIR\app\pythonw.exe"
+  CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\app\pythonw.exe" '"$INSTDIR\app\tracker.py"' "$INSTDIR\app\src\desktop\ui\tracker.ico"
+  CreateShortcut "$DESKTOP\${PRODUCT}.lnk" "$INSTDIR\app\pythonw.exe" '"$INSTDIR\app\tracker.py"' "$INSTDIR\app\src\desktop\ui\tracker.ico"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${PRODUCT}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.0.0"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\app\pythonw.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.1.0"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\app\src\desktop\ui\tracker.ico"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1

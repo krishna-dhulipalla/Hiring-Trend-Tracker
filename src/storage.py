@@ -62,6 +62,15 @@ def save_snapshot(slug, timestamp, jobs):
             not in (None, (0,))
         ):
             raise ValueError("No matches after a non-empty scan. Kept the previous snapshot.")
+        reset = conn.execute("SELECT first_day FROM board_resets WHERE slug=?", (slug,)).fetchone()
+        if reset:
+            # A provider change changes the job IDs. Never compare across sources,
+            # including on a second run on the first day of the new board.
+            if reset[0] is None:
+                conn.execute("UPDATE board_resets SET first_day=? WHERE slug=?", (day, slug))
+                prior = []
+            else:
+                prior = [r for r in prior if r[0][:10] >= reset[0]]
         previous_ts, previous_blob = next((r for r in prior if r[0][:10] < day), (None, None))
         previous = unpack(previous_blob) if previous_blob else []
         result = build_diff(slug, timestamp, jobs, previous_ts, previous)
@@ -78,7 +87,8 @@ def save_snapshot(slug, timestamp, jobs):
             lifecycle_diff = build_diff(slug, timestamp, jobs, prior[0][0], latest)
         sync_job_lifecycle(slug, timestamp, jobs, lifecycle_diff, conn=conn)
         conn.execute(
-            "INSERT OR REPLACE INTO job_snapshots VALUES (?,?,?,?)", (slug, day, timestamp, pack(jobs))
+            "INSERT OR REPLACE INTO job_snapshots VALUES (?,?,?,?)",
+            (slug, day, timestamp, pack(jobs)),
         )
         conn.execute(
             """DELETE FROM job_snapshots WHERE company_slug=? AND date NOT IN (
@@ -90,10 +100,12 @@ def save_snapshot(slug, timestamp, jobs):
         if result.get("gap_baseline"):
             result["added"] = []
         conn.execute(
-            "INSERT OR REPLACE INTO job_changes VALUES (?,?,?,?)", (slug, day, timestamp, pack(result))
+            "INSERT OR REPLACE INTO job_changes VALUES (?,?,?,?)",
+            (slug, day, timestamp, pack(result)),
         )
         conn.execute(
-            "DELETE FROM job_changes WHERE company_slug=? AND date < date(?, '-89 days')", (slug, day)
+            "DELETE FROM job_changes WHERE company_slug=? AND date < date(?, '-89 days')",
+            (slug, day),
         )
         return result["summary"]
 
@@ -121,7 +133,9 @@ def import_legacy(path):
     with database() as conn:
         conn.execute("PRAGMA trusted_schema=OFF")
         conn.execute("ATTACH DATABASE ? AS old", (source.as_uri() + "?mode=ro",))
-        tables = {r[0] for r in conn.execute("SELECT name FROM old.sqlite_master WHERE type='table'")}
+        tables = {
+            r[0] for r in conn.execute("SELECT name FROM old.sqlite_master WHERE type='table'")
+        }
         if "job_diffs_daily" not in tables and "raw_news" not in tables:
             raise ValueError("Select a Hiring Trend Tracker news.db file.")
         conn.execute("BEGIN IMMEDIATE")
@@ -129,7 +143,9 @@ def import_legacy(path):
             conn.execute(f"SELECT 1 FROM main.{t} LIMIT 1").fetchone()
             for t in (*LEGACY_TABLES[:-1], "job_snapshots")
         ):
-            raise ValueError("Import is only available before your first scan, in an empty database.")
+            raise ValueError(
+                "Import is only available before your first scan, in an empty database."
+            )
         count = 0
         for table in LEGACY_TABLES:
             if table not in tables:

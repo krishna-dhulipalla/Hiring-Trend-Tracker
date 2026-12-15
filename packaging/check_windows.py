@@ -9,7 +9,7 @@ from pathlib import Path
 
 def check():
     from src import schedule
-    from src.desktop.service import API, document
+    from src.desktop.service import API, document, start_webview
     from src.news.models import database, init_db
     import webview
 
@@ -46,13 +46,20 @@ def check():
             deadline = time.monotonic() + 25
             while time.monotonic() < deadline:
                 if window.evaluate_js("!!document.querySelector('#listing tbody tr')"):
+                    # Verify the native window, not just the sidebar artwork.
+                    bitmap = window.native.Icon.ToBitmap()
+                    try:
+                        pixel = bitmap.GetPixel(bitmap.Width // 2, bitmap.Height // 8)
+                        assert pixel.G > 180 and pixel.G > pixel.R + 35, "Unexpected window icon"
+                    finally:
+                        bitmap.Dispose()
                     ready.append(True)
                     return
                 time.sleep(0.5)
         finally:
             window.destroy()
 
-    webview.start(inspect_dashboard, gui="edgechromium", private_mode=True)
+    start_webview(webview, inspect_dashboard)
     assert ready, "WebView2 failed to display the company list"
 
 
